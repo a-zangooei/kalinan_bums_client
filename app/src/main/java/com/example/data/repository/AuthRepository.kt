@@ -12,6 +12,7 @@ import com.example.data.model.WeeklyMenu
 import com.example.data.network.CullinanHttpClient
 import com.example.data.parser.PageClassifier
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -49,16 +50,13 @@ data class LogoutOutcome(
     val errorMessage: String? = null
 )
 
-class AuthRepository(
-    private val pageTracker: com.example.data.network.MasterPageTracker = CullinanHttpClient.masterPageTracker
+class AuthRepository @JvmOverloads constructor(
+    private val pageTracker: com.example.data.network.MasterPageTracker = CullinanHttpClient.masterPageTracker,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val sessionMutex: Mutex = CullinanHttpClient.portalSessionMutex
 ) {
 
-    companion object {
-        // Shared across AuthRepository and FoodBasketRepository so login, logout, and basket transactions serialize cleanly
-        internal val sessionMutex get() = CullinanHttpClient.portalSessionMutex
-    }
-
-    suspend fun fetchLoginPage(): Result<LoginPageState> = withContext(Dispatchers.IO) {
+    suspend fun fetchLoginPage(): Result<LoginPageState> = withContext(ioDispatcher) {
         val flowId = AppLogger.generateFlowId("auth_init")
         AppLogger.log(
             LogEntry(
@@ -77,8 +75,11 @@ class AuthRepository(
                 pageTracker.clear("fetch_login_page")
                 CullinanHttpClient.cookieJar.clear()
 
+                val loginUrl = CullinanHttpClient.LOGIN_URL
+                val captchaBaseUrl = CullinanHttpClient.CAPTCHA_URL
+
                 val request = Request.Builder()
-                    .url(CullinanHttpClient.LOGIN_URL)
+                    .url(loginUrl)
                     .get()
                     .tag(LogContext::class.java, LogContext(flowId, "FetchLoginPage"))
                     .build()
@@ -98,8 +99,8 @@ class AuthRepository(
                     return@withLock Result.failure(Exception("خطا در برقراری ارتباط با سرور دانشگاه ($responseCode)"))
                 }
 
-                // Fetch live captcha with the exact same session
-                val captchaBytes = fetchCaptchaBytesInternal(flowId)
+                // Fetch live captcha with the exact same session and base URL
+                val captchaBytes = fetchCaptchaBytesInternal(flowId, captchaBaseUrl)
                 if (captchaBytes == null || captchaBytes.isEmpty()) {
                     AppLogger.logWarn(
                         component = "AuthRepository",
@@ -119,7 +120,7 @@ class AuthRepository(
         }
     }
 
-    suspend fun refreshCaptcha(): Result<ByteArray> = withContext(Dispatchers.IO) {
+    suspend fun refreshCaptcha(): Result<ByteArray> = withContext(ioDispatcher) {
         val flowId = AppLogger.generateFlowId("captcha")
         sessionMutex.withLock {
             try {
@@ -143,7 +144,7 @@ class AuthRepository(
         passwordPlain: String,
         captchaInput: String,
         pageState: LoginPageState
-    ): Result<UserSession> = withContext(Dispatchers.IO) {
+    ): Result<UserSession> = withContext(ioDispatcher) {
         val flowId = AppLogger.generateFlowId("login")
         AppLogger.log(
             LogEntry(
@@ -252,7 +253,7 @@ class AuthRepository(
      */
     suspend fun validatePersistedSession(
         savedMeta: PersistedSessionMeta? = null
-    ): SessionValidationOutcome = withContext(Dispatchers.IO) {
+    ): SessionValidationOutcome = withContext(ioDispatcher) {
         val flowId = AppLogger.generateFlowId("session_restore")
         sessionMutex.withLock {
             val probeUrlStr = CullinanHttpClient.RESERVATION_URL
@@ -603,7 +604,7 @@ class AuthRepository(
         }
     }
 
-    suspend fun logoutDetailed(currentMenu: WeeklyMenu? = null): LogoutOutcome = withContext(Dispatchers.IO) {
+    suspend fun logoutDetailed(currentMenu: WeeklyMenu? = null): LogoutOutcome = withContext(ioDispatcher) {
         val flowId = AppLogger.generateFlowId("logout")
         val flowStartMs = System.currentTimeMillis()
 
@@ -1002,10 +1003,13 @@ class AuthRepository(
         )
     }
 
-    private suspend fun fetchCaptchaBytesInternal(flowId: String? = null): ByteArray? = withContext(Dispatchers.IO) {
+    private suspend fun fetchCaptchaBytesInternal(
+        flowId: String? = null,
+        captchaBaseUrl: String = CullinanHttpClient.CAPTCHA_URL
+    ): ByteArray? = withContext(ioDispatcher) {
         val effFlowId = flowId ?: AppLogger.generateFlowId("cap")
         try {
-            val url = "${CullinanHttpClient.CAPTCHA_URL}?r=${System.currentTimeMillis()}"
+            val url = "$captchaBaseUrl?r=${System.currentTimeMillis()}"
             val request = Request.Builder()
                 .url(url)
                 .get()
