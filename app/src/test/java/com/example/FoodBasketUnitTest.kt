@@ -9,8 +9,13 @@ import com.example.data.model.BasketReserveType
 import com.example.data.model.BasketSlot
 import com.example.data.model.BasketStatus
 import com.example.data.model.BasketUncertainTimeoutException
+import com.example.data.model.DayMenu
 import com.example.data.model.FoodBasketDateUtils
+import com.example.data.model.MealItem
+import com.example.data.model.MealType
+import com.example.data.model.ReservationStatus
 import com.example.data.model.WebFormsState
+import com.example.data.model.WeeklyMenu
 import com.example.data.network.CullinanHttpClient
 import com.example.data.parser.DeltaParser
 import com.example.data.parser.FoodBasketParser
@@ -19,7 +24,9 @@ import com.example.data.repository.AuthRepository
 import com.example.data.repository.FoodBasketFormBuilder
 import com.example.data.repository.FoodBasketRepository
 import com.example.data.repository.FoodBasketSessionExpiredException
+import com.example.data.repository.MenuRepository
 import com.example.ui.viewmodel.FoodBasketViewModel
+import com.example.ui.viewmodel.UpcomingMenusFetcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
@@ -502,5 +509,296 @@ class FoodBasketUnitTest {
         assertTrue(FoodBasketDateUtils.isValidJalaliDate("۱۴۰۵/۰۹/۰۳"))
         assertEquals("1405/09/03", FoodBasketDateUtils.normalizeJalaliDate("۱۴۰۵/۹/۳"))
         assertFalse(FoodBasketDateUtils.isValidJalaliDate("99/13/45"))
+    }
+
+    @Test
+    fun jalaliCalendarUtilitiesComputeDayOfWeekLeapYearAndWindowBoundaries() {
+        // 1405/01/01 == 2026-03-21 == Saturday (0)
+        assertEquals(0, FoodBasketDateUtils.jalaliToDayOfWeekIndex("1405/01/01"))
+        // 1405/09/03 == Tuesday (3), 1405/09/05 == Thursday (5), 1405/09/06 == Friday (6)
+        assertEquals(3, FoodBasketDateUtils.jalaliToDayOfWeekIndex("1405/09/03"))
+        assertEquals(5, FoodBasketDateUtils.jalaliToDayOfWeekIndex("1405/09/05"))
+        assertEquals(6, FoodBasketDateUtils.jalaliToDayOfWeekIndex("1405/09/06"))
+        assertEquals(1, FoodBasketDateUtils.jalaliToDayOfWeekIndex("1405/09/08"))
+
+        // 1403 leap year check: 1403/12/30 == Thursday (5) -> 1404/01/01 == Friday (6)
+        assertTrue(FoodBasketDateUtils.isJalaliLeapYear(1403))
+        assertFalse(FoodBasketDateUtils.isJalaliLeapYear(1404))
+        assertFalse(FoodBasketDateUtils.isJalaliLeapYear(1405))
+        assertEquals(5, FoodBasketDateUtils.jalaliToDayOfWeekIndex("1403/12/30"))
+        assertEquals("1404/01/01", FoodBasketDateUtils.addDaysJalali("1403/12/30", 1))
+        assertEquals(6, FoodBasketDateUtils.jalaliToDayOfWeekIndex("1404/01/01"))
+
+        // Weekday (Sat..Wed) ends at this week's Friday
+        assertFalse(FoodBasketDateUtils.isThursdayOrFriday("1405/09/03"))
+        assertEquals("1405/09/06", FoodBasketDateUtils.computeSuggestionWindowEndDate("1405/09/03"))
+
+        // Thursday & Friday extend through NEXT week's Friday
+        assertTrue(FoodBasketDateUtils.isThursdayOrFriday("1405/09/05"))
+        assertEquals("1405/09/13", FoodBasketDateUtils.computeSuggestionWindowEndDate("1405/09/05"))
+        assertTrue(FoodBasketDateUtils.isThursdayOrFriday("1405/09/06"))
+        assertEquals("1405/09/13", FoodBasketDateUtils.computeSuggestionWindowEndDate("1405/09/06"))
+
+        // Crossing Esfand -> Farvardin boundary on Thursday 1405/12/27 (1405 has 29 days in Esfand)
+        assertEquals(5, FoodBasketDateUtils.jalaliToDayOfWeekIndex("1405/12/27"))
+        assertEquals("1406/01/06", FoodBasketDateUtils.computeSuggestionWindowEndDate("1405/12/27"))
+
+        // Gregorian 2026-11-29 12:00 Tehran -> 1405/09/08
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Tehran"))
+        cal.set(2026, java.util.Calendar.NOVEMBER, 29, 12, 0, 0)
+        assertEquals("1405/09/08", FoodBasketDateUtils.currentTehranJalaliDate(cal.timeInMillis))
+    }
+
+    @Test
+    fun midweekSuggestionsExcludePastDaysIncludeAllTodayMealsAndStopAtCurrentWeek() = runBlocking {
+        seedSessionCookie()
+        val htmlPage = readFixture("FoodBasketSale_page_sanitized.html") // defaultDate = 1405/09/03 (Tuesday)
+        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody(htmlPage))
+
+        val vm = FoodBasketViewModel(
+            repository = FoodBasketRepository(),
+            todayDateProvider = { "1405/09/03" }
+        )
+
+        val menu = buildSampleWeekMenu(
+            range = "1405/08/30 الی 1405/09/06",
+            dayEntries = listOf(
+                Triple(0, "شنبه", "1405/08/30") to mapOf(MealType.LUNCH to listOf(sampleMeal("گذشته شنبه", MealType.LUNCH, 0, ReservationStatus.RESERVED_LOCKED))),
+                Triple(2, "دوشنبه", "1405/09/02") to mapOf(MealType.LUNCH to listOf(sampleMeal("گذشته دوشنبه", MealType.LUNCH, 2, ReservationStatus.RESERVED_LOCKED))),
+                Triple(3, "سه‌شنبه", "1405/09/03") to mapOf(
+                    MealType.BREAKFAST to listOf(sampleMeal("صبحانه امروز", MealType.BREAKFAST, 3, ReservationStatus.RESERVED_LOCKED)),
+                    MealType.LUNCH to listOf(sampleMeal("ناهار امروز", MealType.LUNCH, 3, ReservationStatus.RESERVED)),
+                    MealType.DINNER to listOf(sampleMeal("شام امروز", MealType.DINNER, 3, ReservationStatus.RESERVED))
+                ),
+                Triple(4, "چهارشنبه", "1405/09/04") to mapOf(MealType.LUNCH to listOf(sampleMeal("ناهار چهارشنبه", MealType.LUNCH, 4, ReservationStatus.RESERVED))),
+                Triple(5, "پنجشنبه", "1405/09/05") to mapOf(MealType.LUNCH to listOf(sampleMeal("ناهار پنجشنبه", MealType.LUNCH, 5, ReservationStatus.RESERVED)))
+            )
+        )
+        // Also seed a next-week day via syncReservationMenu; on Tuesday it must NOT appear yet
+        val nextWeekMenu = buildSampleWeekMenu(
+            range = "1405/09/07 الی 1405/09/13",
+            dayEntries = listOf(
+                Triple(0, "شنبه", "1405/09/07") to mapOf(MealType.LUNCH to listOf(sampleMeal("ناهار هفته بعد", MealType.LUNCH, 0, ReservationStatus.RESERVED)))
+            )
+        )
+
+        vm.refreshPage()
+        awaitCondition { vm.uiState.value.pageSession != null && !vm.uiState.value.isBusy }
+
+        vm.syncReservationMenu(menu)
+        vm.syncReservationMenu(nextWeekMenu)
+
+        val slots = vm.uiState.value.quickReservedSlots
+        assertFalse(vm.uiState.value.includesNextWeekSuggestions)
+        assertEquals(
+            listOf(
+                "1405/09/03" to BasketMealType.BREAKFAST,
+                "1405/09/03" to BasketMealType.LUNCH,
+                "1405/09/03" to BasketMealType.DINNER,
+                "1405/09/04" to BasketMealType.LUNCH,
+                "1405/09/05" to BasketMealType.LUNCH
+            ),
+            slots.map { it.jalaliDate to it.mealType }
+        )
+    }
+
+    @Test
+    fun thursdayAutoFetchesNextWeekViaMenuRepositoryAndIncludesRemainingPlusNextWeek() = runBlocking {
+        seedSessionCookie()
+        val htmlThursday = readFixture("FoodBasketSale_page_sanitized.html")
+            .replace("value=\"1405/09/03\"", "value=\"1405/09/05\"")
+        val reservationCurrentHtml = buildReservationHtml(
+            weekRange = "1405/08/30 الی 1405/09/06",
+            rows = listOf(
+                Triple("دوشنبه 1405/09/02", "ctl04", "غذای گذشته" to true),
+                Triple("پنجشنبه 1405/09/05", "ctl07", "پلو پنجشنبه" to true)
+            )
+        )
+        val reservationNextDelta = buildReservationNextDelta(
+            weekRange = "1405/09/07 الی 1405/09/13",
+            rows = listOf(
+                Triple("شنبه 1405/09/07", "ctl02", "زرشک‌پلو هفته بعد" to true),
+                Triple("دوشنبه 1405/09/09", "ctl04", "قورمه‌سبزی هفته بعد" to true)
+            )
+        )
+
+        val menuRepo = MenuRepository()
+        val basketVm = FoodBasketViewModel(
+            repository = FoodBasketRepository(),
+            upcomingMenusFetcher = UpcomingMenusFetcher { includeNextWeek ->
+                menuRepo.fetchUpcomingMenus(includeNextWeek)
+            },
+            todayDateProvider = { "1405/09/03" } // Deliberately different from server default (Thursday 1405/09/05)
+        )
+
+        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody(htmlThursday))
+        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody(reservationCurrentHtml))
+        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody(reservationNextDelta))
+
+        basketVm.refreshPage()
+        awaitCondition {
+            basketVm.uiState.value.pageSession != null &&
+                !basketVm.uiState.value.isBusy &&
+                !basketVm.uiState.value.isLoadingSuggestions &&
+                basketVm.uiState.value.quickReservedSlots.size == 3
+        }
+
+        val state = basketVm.uiState.value
+        assertEquals("1405/09/05", state.suggestionWindowTodayJalali)
+        assertEquals("1405/09/13", state.suggestionWindowEndJalali)
+        assertTrue(state.includesNextWeekSuggestions)
+        assertEquals(
+            listOf("1405/09/05", "1405/09/07", "1405/09/09"),
+            state.quickReservedSlots.map { it.jalaliDate }
+        )
+        assertEquals(
+            listOf("پلو پنجشنبه", "زرشک‌پلو هفته بعد", "قورمه‌سبزی هفته بعد"),
+            state.quickReservedSlots.map { it.foodName }
+        )
+        assertEquals(3, mockWebServer.requestCount)
+    }
+
+    @Test
+    fun navigatingToPastWeekInReservationTabDoesNotClearFoodBasketSuggestions() = runBlocking {
+        val vm = FoodBasketViewModel(
+            repository = FoodBasketRepository(),
+            todayDateProvider = { "1405/09/05" } // Thursday -> Thu..NextFri
+        )
+
+        val currentWeek = buildSampleWeekMenu(
+            range = "1405/08/30 الی 1405/09/06",
+            dayEntries = listOf(
+                Triple(5, "پنجشنبه", "1405/09/05") to mapOf(MealType.LUNCH to listOf(sampleMeal("غذای پنجشنبه", MealType.LUNCH, 5, ReservationStatus.RESERVED)))
+            )
+        )
+        val nextWeek = buildSampleWeekMenu(
+            range = "1405/09/07 الی 1405/09/13",
+            dayEntries = listOf(
+                Triple(0, "شنبه", "1405/09/07") to mapOf(MealType.LUNCH to listOf(sampleMeal("غذای شنبه هفته بعد", MealType.LUNCH, 0, ReservationStatus.RESERVED)))
+            )
+        )
+        val pastWeek = buildSampleWeekMenu(
+            range = "1405/08/23 الی 1405/08/29",
+            dayEntries = listOf(
+                Triple(0, "شنبه", "1405/08/23") to mapOf(MealType.LUNCH to listOf(sampleMeal("غذای دو هفته قبل", MealType.LUNCH, 0, ReservationStatus.CONSUMED)))
+            )
+        )
+
+        vm.syncReservationMenu(currentWeek)
+        vm.syncReservationMenu(nextWeek)
+        assertEquals(listOf("1405/09/05", "1405/09/07"), vm.uiState.value.quickReservedSlots.map { it.jalaliDate })
+
+        // User browses a past week in Reservation tab
+        vm.syncReservationMenu(pastWeek)
+        assertEquals(listOf("1405/09/05", "1405/09/07"), vm.uiState.value.quickReservedSlots.map { it.jalaliDate })
+
+        // User updates nextWeek reservation in Reservation tab -> reflected immediately
+        val updatedNextWeek = buildSampleWeekMenu(
+            range = "1405/09/07 الی 1405/09/13",
+            dayEntries = listOf(
+                Triple(0, "شنبه", "1405/09/07") to mapOf(MealType.LUNCH to listOf(sampleMeal("فسنجان شنبه هفته بعد", MealType.LUNCH, 0, ReservationStatus.RESERVED)))
+            )
+        )
+        vm.syncReservationMenu(updatedNextWeek)
+        assertEquals(listOf("غذای پنجشنبه", "فسنجان شنبه هفته بعد"), vm.uiState.value.quickReservedSlots.map { it.foodName })
+    }
+
+    private fun sampleMeal(
+        foodName: String,
+        mealType: MealType,
+        dayIndex: Int,
+        status: ReservationStatus
+    ) = MealItem(
+        id = "${mealType.name}_$dayIndex",
+        mealType = mealType,
+        dayIndex = dayIndex,
+        foodName = foodName,
+        diningHall = "سلف مرکزی",
+        priceRials = 180000L,
+        priceFormatted = "180,000 ریال",
+        calories = 0,
+        status = status,
+        count = 1
+    )
+
+    private fun buildSampleWeekMenu(
+        range: String,
+        dayEntries: List<Pair<Triple<Int, String, String>, Map<MealType, List<MealItem>>>>
+    ): WeeklyMenu {
+        val days = dayEntries.map { (meta, meals) ->
+            DayMenu(
+                dayIndex = meta.first,
+                dayName = meta.second,
+                dateJalali = meta.third,
+                meals = meals
+            )
+        }
+        return WeeklyMenu(weekDateRange = range, days = days)
+    }
+
+    private fun buildReservationHtml(
+        weekRange: String,
+        rows: List<Triple<String, String, Pair<String, Boolean>>>
+    ): String {
+        val rowsHtml = rows.joinToString("\n") { (dayLabel, ctl, foodAndChecked) ->
+            val (foodName, checked) = foodAndChecked
+            val checkedAttr = if (checked) "checked=\"checked\"" else ""
+            """
+            <tr>
+              <td><input type="checkbox" name="ctl00${'$'}cphMain${'$'}grdReservationLunch${'$'}$ctl${'$'}chkReserve" $checkedAttr /></td>
+              <td>$dayLabel</td>
+              <td><select name="ctl00${'$'}cphMain${'$'}grdReservationLunch${'$'}$ctl${'$'}drpSelf"><option value="1" selected="selected">سلف مرکزی</option></select></td>
+              <td><select name="ctl00${'$'}cphMain${'$'}grdReservationLunch${'$'}$ctl${'$'}drpFood"><option value="101" selected="selected">$foodName</option></select></td>
+              <td><select name="ctl00${'$'}cphMain${'$'}grdReservationLunch${'$'}$ctl${'$'}drpFoodCount"><option value="1" selected="selected">1</option></select></td>
+            </tr>
+            """.trimIndent()
+        }
+        return """
+        <html>
+          <body>
+            <form id="MainForm">
+              <input type="hidden" name="__VIEWSTATE" value="VS_RES_1" />
+              <input type="hidden" name="__VIEWSTATEGENERATOR" value="3ED98A75" />
+              <input type="hidden" name="__EVENTVALIDATION" value="EV_RES_1" />
+              <div id="ctl00_UpdatePanel1">
+                <span id="cphMain_lblWeekDate">$weekRange</span>
+                <table id="cphMain_grdReservationLunch">
+                  <tr class="HeaderStyle"><th>انتخاب</th><th>روز</th><th>سلف</th><th>غذا</th><th>تعداد</th></tr>
+                  $rowsHtml
+                </table>
+              </div>
+            </form>
+          </body>
+        </html>
+        """.trimIndent()
+    }
+
+    private fun buildReservationNextDelta(
+        weekRange: String,
+        rows: List<Triple<String, String, Pair<String, Boolean>>>
+    ): String {
+        val rowsHtml = rows.joinToString("\n") { (dayLabel, ctl, foodAndChecked) ->
+            val (foodName, checked) = foodAndChecked
+            val checkedAttr = if (checked) "checked=\"checked\"" else ""
+            """
+            <tr>
+              <td><input type="checkbox" name="ctl00${'$'}cphMain${'$'}grdReservationLunch${'$'}$ctl${'$'}chkReserve" $checkedAttr /></td>
+              <td>$dayLabel</td>
+              <td><select name="ctl00${'$'}cphMain${'$'}grdReservationLunch${'$'}$ctl${'$'}drpSelf"><option value="1" selected="selected">سلف مرکزی</option></select></td>
+              <td><select name="ctl00${'$'}cphMain${'$'}grdReservationLunch${'$'}$ctl${'$'}drpFood"><option value="202" selected="selected">$foodName</option></select></td>
+              <td><select name="ctl00${'$'}cphMain${'$'}grdReservationLunch${'$'}$ctl${'$'}drpFoodCount"><option value="1" selected="selected">1</option></select></td>
+            </tr>
+            """.trimIndent()
+        }
+        val panelHtml = """
+            <div>
+              <span id="cphMain_lblWeekDate">$weekRange</span>
+              <table id="cphMain_grdReservationLunch">
+                <tr class="HeaderStyle"><th>انتخاب</th><th>روز</th><th>سلف</th><th>غذا</th><th>تعداد</th></tr>
+                $rowsHtml
+              </table>
+            </div>
+        """.trimIndent()
+        return "1|#||4|${panelHtml.length}|updatePanel|UpdatePanel1|$panelHtml|8|hiddenField|__VIEWSTATE|VS_RES_2|8|hiddenField|__EVENTVALIDATION|EV_RES_2|"
     }
 }

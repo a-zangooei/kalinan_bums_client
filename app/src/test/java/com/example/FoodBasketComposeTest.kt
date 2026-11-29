@@ -26,6 +26,7 @@ import com.example.data.repository.FoodBasketDataSource
 import com.example.ui.screens.FoodBasketScreen
 import com.example.ui.theme.CullinanTheme
 import com.example.ui.viewmodel.FoodBasketViewModel
+import com.example.ui.viewmodel.UpcomingMenusFetcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -291,5 +292,118 @@ class FoodBasketComposeTest {
         assertEquals(0, dataSource.actionCalls)
         composeRule.onNodeWithTag("basket_sell_button").assertIsDisplayed()
         composeRule.onNodeWithTag("basket_sell_button").assertTextContains("فروش به سبد غذا", substring = true)
+    }
+
+    @Test
+    fun thursdayAutoFetchedNextWeekSuggestionsRenderInOrderAndExcludePastDays() {
+        val thursdayHtml = readFixture("FoodBasketSale_page_sanitized.html")
+            .replace("value=\"1405/09/03\"", "value=\"1405/09/05\"")
+
+        val dataSource = FixtureFoodBasketDataSource(
+            initialHtml = thursdayHtml,
+            reloadSequence = ArrayDeque(
+                listOf(
+                    readFixture("FoodBasket_reload_delta_sanitized.txt")
+                )
+            ),
+            actionSequence = ArrayDeque()
+        )
+
+        val pastAndCurrentWeek = WeeklyMenu(
+            weekDateRange = "1405/08/30 الی 1405/09/06",
+            days = listOf(
+                DayMenu(
+                    dayIndex = 1,
+                    dayName = "یکشنبه",
+                    dateJalali = "1405/09/01",
+                    meals = mapOf(
+                        MealType.LUNCH to listOf(
+                            MealItem(
+                                id = "past1",
+                                mealType = MealType.LUNCH,
+                                dayIndex = 1,
+                                foodName = "غذای گذشته",
+                                diningHall = "سلف نمونه",
+                                priceRials = 150000L,
+                                priceFormatted = "150,000 ریال",
+                                calories = 0,
+                                status = ReservationStatus.RESERVED_LOCKED,
+                                count = 1
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        val nextWeek = WeeklyMenu(
+            weekDateRange = "1405/09/07 الی 1405/09/13",
+            days = listOf(
+                DayMenu(
+                    dayIndex = 0,
+                    dayName = "شنبه",
+                    dateJalali = "1405/09/07",
+                    meals = mapOf(
+                        MealType.LUNCH to listOf(
+                            MealItem(
+                                id = "next1",
+                                mealType = MealType.LUNCH,
+                                dayIndex = 0,
+                                foodName = "زرشک‌پلو هفته آینده",
+                                diningHall = "سلف نمونه",
+                                priceRials = 180000L,
+                                priceFormatted = "180,000 ریال",
+                                calories = 0,
+                                status = ReservationStatus.RESERVED,
+                                count = 1
+                            )
+                        )
+                    )
+                )
+            )
+        )
+
+        val viewModel = FoodBasketViewModel(
+            repository = dataSource,
+            upcomingMenusFetcher = UpcomingMenusFetcher { includeNextWeek ->
+                assertEquals(true, includeNextWeek)
+                Result.success(listOf(pastAndCurrentWeek, nextWeek))
+            },
+            todayDateProvider = { "1405/09/05" }
+        )
+
+        composeRule.setContent {
+            CullinanTheme {
+                FoodBasketScreen(
+                    viewModel = viewModel,
+                    onLogout = {},
+                    isLoggingOut = false,
+                    onOpenProfile = {},
+                    onOpenMessagesTab = {},
+                    onOpenSurveyWebView = {},
+                    onReloginRequired = {}
+                )
+            }
+        }
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            viewModel.uiState.value.pageSession != null &&
+                !viewModel.uiState.value.isBusy &&
+                !viewModel.uiState.value.isLoadingSuggestions &&
+                viewModel.uiState.value.quickReservedSlots.isNotEmpty()
+        }
+
+        scrollBasketTo("basket_quick_slots_title")
+        composeRule.onNodeWithTag("basket_quick_slots_title")
+            .assertTextContains("وعده‌های قابل فروش (امروز و هفته آینده)", substring = true)
+
+        composeRule.onNodeWithTag("basket_quick_slot_1405/09/01_2").assertDoesNotExist()
+        scrollBasketTo("basket_quick_slot_1405/09/07_2")
+        composeRule.onNodeWithTag("basket_quick_slot_1405/09/07_2").assertIsDisplayed()
+        composeRule.onNodeWithTag("basket_quick_slot_1405/09/07_2").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            viewModel.uiState.value.currentItem != null && !viewModel.uiState.value.isBusy
+        }
+        assertEquals(1, dataSource.reloadCalls)
     }
 }

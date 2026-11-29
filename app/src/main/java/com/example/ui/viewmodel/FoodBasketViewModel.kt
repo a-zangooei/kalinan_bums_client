@@ -12,6 +12,7 @@ import com.example.data.model.BasketReserveType
 import com.example.data.model.BasketSlot
 import com.example.data.model.BasketSubMode
 import com.example.data.model.BasketUncertainTimeoutException
+import com.example.data.model.DayMenu
 import com.example.data.model.FoodBasketDateUtils
 import com.example.data.model.MandatorySurveyException
 import com.example.data.model.MealType
@@ -53,6 +54,10 @@ data class FoodBasketUiState(
     val currentItem: BasketItemState? = null,
     val noReservationForSlot: BasketSlot? = null,
     val quickReservedSlots: List<QuickReservedSlot> = emptyList(),
+    val suggestionWindowTodayJalali: String = "",
+    val suggestionWindowEndJalali: String = "",
+    val includesNextWeekSuggestions: Boolean = false,
+    val isLoadingSuggestions: Boolean = false,
     val isInitializingPage: Boolean = false,
     val isReloadingSlot: Boolean = false,
     val isExecutingTransaction: Boolean = false,
@@ -68,8 +73,14 @@ data class FoodBasketUiState(
         get() = isInitializingPage || isReloadingSlot || isExecutingTransaction || isRecoveringFromTimeout
 }
 
+fun interface UpcomingMenusFetcher {
+    suspend fun fetchUpcomingMenus(includeNextWeek: Boolean): Result<List<WeeklyMenu>>
+}
+
 class FoodBasketViewModel(
-    private val repository: FoodBasketDataSource = FoodBasketRepository()
+    private val repository: FoodBasketDataSource = FoodBasketRepository(),
+    private val upcomingMenusFetcher: UpcomingMenusFetcher? = null,
+    private val todayDateProvider: () -> String = { FoodBasketDateUtils.currentTehranJalaliDate() }
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FoodBasketUiState())
@@ -78,18 +89,24 @@ class FoodBasketViewModel(
     private val _isTransactionInProgress = MutableStateFlow(false)
     val isTransactionInProgress: StateFlow<Boolean> = _isTransactionInProgress.asStateFlow()
 
+    private val cachedDaysByDate = LinkedHashMap<String, DayMenu>()
+    private var nextWeekFetchedForToday: String? = null
+
     private var pageLoadJob: Job? = null
     private var reloadJob: Job? = null
     private var transactionJob: Job? = null
+    private var suggestionsFetchJob: Job? = null
 
     fun ensurePageLoaded() {
         val current = _uiState.value
         if (current.pageSession == null && !current.isInitializingPage && !current.isExecutingTransaction) {
-            refreshPage()
+            refreshPage(forceRefreshSuggestions = false)
+        } else if (current.pageSession != null && !current.isInitializingPage) {
+            ensureUpcomingSuggestionsLoaded(forceRefresh = false)
         }
     }
 
-    fun refreshPage() {
+    fun refreshPage(forceRefreshSuggestions: Boolean = false) {
         if (_uiState.value.isExecutingTransaction) return
         pageLoadJob?.cancel()
         pageLoadJob = viewModelScope.launch {
@@ -116,6 +133,8 @@ class FoodBasketViewModel(
                         errorMessage = null
                     )
                 }
+                recomputeQuickReservedSlots()
+                ensureUpcomingSuggestionsLoaded(forceRefresh = forceRefreshSuggestions)
             }.onFailure { err ->
                 applyFailureError(err, defaultMsg = "خطا در بارگذاری صفحه فروش به سبد غذایی")
                 _uiState.update { it.copy(isInitializingPage = false) }
@@ -123,40 +142,147 @@ class FoodBasketViewModel(
         }
     }
 
-    fun updateWeeklyMenu(menu: WeeklyMenu?) {
-        val slots = if (menu == null) {
-            emptyList()
-        } else {
-            val mealOrder = mapOf(
-                MealType.BREAKFAST to 0,
-                MealType.LUNCH to 1,
-                MealType.DINNER to 2
-            )
-            menu.days
-                .filter { it.dateJalali.isNotBlank() }
-                .sortedBy { it.dayIndex }
-                .flatMap { day ->
-                    day.meals.entries
-                        .sortedBy { mealOrder[it.key] ?: 99 }
-                        .flatMap { (mealType, meals) ->
-                            meals
-                                .filter { it.status.isReserved && it.status != ReservationStatus.CONSUMED }
-                                .map { meal ->
-                                    QuickReservedSlot(
-                                        dayName = day.dayName,
-                                        jalaliDate = FoodBasketDateUtils.normalizeJalaliDate(day.dateJalali),
-                                        mealType = BasketMealType.fromMealType(mealType),
-                                        foodName = meal.foodName,
-                                        diningHall = meal.diningHall,
-                                        priceFormatted = meal.priceFormatted,
-                                        count = meal.count.coerceAtLeast(1),
-                                        isLockedInWeeklyMenu = meal.status.isLocked
-                                    )
-                                }
-                        }
-                }
+    /**
+     * Incrementally syncs any menu loaded or mutated in the Reservation tab without discarding
+     * previously cached current/next week days when the user browses past or far-future weeks.
+     */
+    fun syncReservationMenu(menu: WeeklyMenu?) {
+        if (menu != null) {
+            upsertMenuDays(menu)
         }
-        _uiState.update { it.copy(quickReservedSlots = slots) }
+        recomputeQuickReservedSlots()
+    }
+
+    /**
+     * Replaces cached menu days with [menu] and recomputes filtered quick sale slots.
+     */
+    fun updateWeeklyMenu(menu: WeeklyMenu?) {
+        cachedDaysByDate.clear()
+        nextWeekFetchedForToday = null
+        if (menu != null) {
+            upsertMenuDays(menu)
+        }
+        recomputeQuickReservedSlots()
+    }
+
+    fun ensureUpcomingSuggestionsLoaded(forceRefresh: Boolean = false) {
+        val fetcher = upcomingMenusFetcher ?: return
+        val today = resolveEffectiveTodayJalali()
+        if (FoodBasketDateUtils.parseJalaliParts(today) == null) return
+
+        val isThuOrFri = FoodBasketDateUtils.isThursdayOrFriday(today)
+        val dayIdx = FoodBasketDateUtils.jalaliToDayOfWeekIndex(today) ?: 0
+        val currentWeekFriday = FoodBasketDateUtils.addDaysJalali(today, 6 - dayIdx) ?: today
+        val hasNextWeekDaysCached = cachedDaysByDate.keys.any { dateKey ->
+            (FoodBasketDateUtils.compareJalaliDates(dateKey, currentWeekFriday) ?: 0) > 0
+        }
+
+        val needsFetch = forceRefresh ||
+            cachedDaysByDate.isEmpty() ||
+            (isThuOrFri && nextWeekFetchedForToday != today && !hasNextWeekDaysCached)
+
+        if (!needsFetch) return
+        if (suggestionsFetchJob?.isActive == true && !forceRefresh) return
+
+        suggestionsFetchJob?.cancel()
+        suggestionsFetchJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingSuggestions = true) }
+            try {
+                val result = fetcher.fetchUpcomingMenus(includeNextWeek = isThuOrFri)
+                result.onSuccess { menus ->
+                    menus.forEach { upsertMenuDays(it) }
+                    if (isThuOrFri) {
+                        nextWeekFetchedForToday = today
+                    }
+                    recomputeQuickReservedSlots()
+                }.onFailure { err ->
+                    AppLogger.logWarn(
+                        component = "FoodBasketViewModel",
+                        operation = "UpcomingSuggestionsFetchFailed",
+                        message = "Background fetch of upcoming suggestions failed: ${err.message}",
+                        errorCategory = "FOOD_BASKET_SUGGESTIONS_WARN"
+                    )
+                }
+            } finally {
+                _uiState.update { it.copy(isLoadingSuggestions = false) }
+            }
+        }
+    }
+
+    private fun resolveEffectiveTodayJalali(): String {
+        val serverDefault = _uiState.value.pageSession?.defaultDateJalali.orEmpty()
+        if (serverDefault.isNotBlank() && FoodBasketDateUtils.parseJalaliParts(serverDefault) != null) {
+            return FoodBasketDateUtils.normalizeJalaliDate(serverDefault)
+        }
+        return FoodBasketDateUtils.normalizeJalaliDate(todayDateProvider())
+    }
+
+    private fun upsertMenuDays(menu: WeeklyMenu) {
+        menu.days
+            .filter { it.dateJalali.isNotBlank() }
+            .forEach { day ->
+                val normalized = FoodBasketDateUtils.normalizeJalaliDate(day.dateJalali)
+                if (FoodBasketDateUtils.isValidJalaliDate(normalized)) {
+                    cachedDaysByDate[normalized] = day.copy(dateJalali = normalized)
+                }
+            }
+    }
+
+    private fun recomputeQuickReservedSlots() {
+        val today = resolveEffectiveTodayJalali()
+        val isThuOrFri = FoodBasketDateUtils.isThursdayOrFriday(today)
+        val windowEnd = FoodBasketDateUtils.computeSuggestionWindowEndDate(today) ?: today
+        val hasValidWindow = FoodBasketDateUtils.parseJalaliParts(today) != null &&
+            FoodBasketDateUtils.parseJalaliParts(windowEnd) != null
+
+        val mealOrder = mapOf(
+            MealType.BREAKFAST to 0,
+            MealType.LUNCH to 1,
+            MealType.DINNER to 2
+        )
+
+        val slots = cachedDaysByDate.values
+            .filter { day ->
+                !hasValidWindow || FoodBasketDateUtils.isDateInSuggestionWindow(
+                    candidateDate = day.dateJalali,
+                    todayJalali = today,
+                    windowEndJalali = windowEnd
+                )
+            }
+            .sortedWith { a, b ->
+                FoodBasketDateUtils.compareJalaliDates(a.dateJalali, b.dateJalali)
+                    ?: a.dayIndex.compareTo(b.dayIndex)
+            }
+            .flatMap { day ->
+                day.meals.entries
+                    .sortedBy { mealOrder[it.key] ?: 99 }
+                    .flatMap { (mealType, meals) ->
+                        meals
+                            .filter { it.status.isReserved && it.status != ReservationStatus.CONSUMED }
+                            .map { meal ->
+                                QuickReservedSlot(
+                                    dayName = day.dayName,
+                                    jalaliDate = day.dateJalali,
+                                    mealType = BasketMealType.fromMealType(mealType),
+                                    foodName = meal.foodName,
+                                    diningHall = meal.diningHall,
+                                    priceFormatted = meal.priceFormatted,
+                                    count = meal.count.coerceAtLeast(1),
+                                    isLockedInWeeklyMenu = meal.status.isLocked
+                                )
+                            }
+                    }
+            }
+            .distinctBy { Triple(it.jalaliDate, it.mealType, it.foodName) }
+
+        _uiState.update {
+            it.copy(
+                quickReservedSlots = slots,
+                suggestionWindowTodayJalali = today,
+                suggestionWindowEndJalali = windowEnd,
+                includesNextWeekSuggestions = isThuOrFri
+            )
+        }
     }
 
     fun onJalaliDateChanged(newDate: String) {
@@ -405,17 +531,24 @@ class FoodBasketViewModel(
     fun cancelNonTransactionalRequests() {
         pageLoadJob?.cancel()
         reloadJob?.cancel()
+        suggestionsFetchJob?.cancel()
         pageLoadJob = null
         reloadJob = null
+        suggestionsFetchJob = null
+        _uiState.update { it.copy(isLoadingSuggestions = false) }
     }
 
     fun clearSession() {
         pageLoadJob?.cancel()
         reloadJob?.cancel()
         transactionJob?.cancel()
+        suggestionsFetchJob?.cancel()
         pageLoadJob = null
         reloadJob = null
         transactionJob = null
+        suggestionsFetchJob = null
+        cachedDaysByDate.clear()
+        nextWeekFetchedForToday = null
         _isTransactionInProgress.value = false
         _uiState.value = FoodBasketUiState()
     }

@@ -49,9 +49,11 @@ import com.example.ui.theme.TealPrimary
 import android.widget.Toast
 import androidx.compose.runtime.rememberCoroutineScope
 import com.example.data.repository.AuthRepository
+import com.example.data.repository.MenuRepository
 import com.example.ui.viewmodel.AuthViewModel
 import com.example.ui.viewmodel.MenuViewModel
 import com.example.ui.viewmodel.SessionRestoreState
+import com.example.ui.viewmodel.UpcomingMenusFetcher
 import com.example.ui.viewmodel.UpdateViewModel
 import kotlinx.coroutines.launch
 
@@ -61,6 +63,8 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import com.example.ui.screens.FoodBasketScreen
 import com.example.ui.screens.MessagesScreen
 import com.example.ui.screens.menu.SurveyWebViewScreen
@@ -112,9 +116,31 @@ fun KalinanApp(
     var selectedBottomTab by rememberSaveable { mutableIntStateOf(TAB_RESERVATION) }
     var hasInitializedSessionTab by rememberSaveable { mutableStateOf(false) }
 
+    val sharedMenuRepository = remember { MenuRepository() }
+    val menuFactory = remember(sharedMenuRepository) {
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return MenuViewModel(sharedMenuRepository) as T
+            }
+        }
+    }
+    val foodBasketFactory = remember(sharedMenuRepository) {
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return FoodBasketViewModel(
+                    upcomingMenusFetcher = UpcomingMenusFetcher { includeNextWeek ->
+                        sharedMenuRepository.fetchUpcomingMenus(includeNextWeek)
+                    }
+                ) as T
+            }
+        }
+    }
+
     val authViewModel: AuthViewModel = viewModel()
-    val menuViewModel: MenuViewModel = viewModel()
-    val foodBasketViewModel: FoodBasketViewModel = viewModel()
+    val menuViewModel: MenuViewModel = viewModel(factory = menuFactory)
+    val foodBasketViewModel: FoodBasketViewModel = viewModel(factory = foodBasketFactory)
     val messagesViewModel: MessagesViewModel = viewModel()
     val profileViewModel: ProfileViewModel = viewModel()
     val updateViewModel: UpdateViewModel = viewModel()
@@ -161,11 +187,17 @@ fun KalinanApp(
     }
 
     LaunchedEffect(weeklyMenuState) {
-        foodBasketViewModel.updateWeeklyMenu(weeklyMenuState)
+        foodBasketViewModel.syncReservationMenu(weeklyMenuState)
         weeklyMenuState?.let { menu ->
             if (activeSession != null && (menu.studentName.isNotBlank() || menu.studentNumber.isNotBlank())) {
                 authViewModel.updatePersistedStudentInfo(menu.studentName, menu.studentNumber)
             }
+        }
+    }
+
+    LaunchedEffect(activeSession, selectedBottomTab) {
+        if (activeSession != null && selectedBottomTab == TAB_FOOD_BASKET) {
+            foodBasketViewModel.ensureUpcomingSuggestionsLoaded()
         }
     }
 

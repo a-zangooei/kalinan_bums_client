@@ -41,86 +41,155 @@ class MenuRepository {
             )
         )
         mutex.withLock {
+            fetchInitialMenuInternal(flowId)
+        }
+    }
+
+    /**
+     * Fetches the current week's menu from Reservation.aspx and, when [includeNextWeek] is true
+     * (e.g., on Thursday or Friday), navigates one week forward using the fresh GET state.
+     * Executes atomically under [mutex] and never mutates any external ViewModel week offset.
+     */
+    suspend fun fetchUpcomingMenus(includeNextWeek: Boolean): Result<List<WeeklyMenu>> = withContext(Dispatchers.IO) {
+        val flowId = AppLogger.generateFlowId("basket_menu")
+        AppLogger.log(
+            LogEntry(
+                timestamp = "",
+                level = LogLevel.INFO,
+                component = "MenuRepository",
+                operation = "FetchUpcomingMenus",
+                flowId = flowId,
+                message = "Fetching upcoming menus for FoodBasket suggestions (includeNextWeek=$includeNextWeek)"
+            )
+        )
+        mutex.withLock {
+            val currentResult = fetchInitialMenuInternal(flowId)
+            val currentMenu = currentResult.getOrElse { err ->
+                return@withLock Result.failure(err)
+            }
+            if (!includeNextWeek) {
+                return@withLock Result.success(listOf(currentMenu))
+            }
             try {
-                val request = Request.Builder()
-                    .url(CullinanHttpClient.RESERVATION_URL)
-                    .get()
-                    .header("Referer", CullinanHttpClient.BASE_URL)
-                    .tag(LogContext::class.java, LogContext(flowId, "FetchInitialMenu"))
-                    .build()
-
-                var isSuccessful = false
-                var responseCode = 0
-                var finalUrl = ""
-                var html = ""
-                CullinanHttpClient.executeCall(request).use { response ->
-                    isSuccessful = response.isSuccessful
-                    responseCode = response.code
-                    finalUrl = response.request.url.toString()
-                    if (isSuccessful) {
-                        html = response.body?.string() ?: ""
-                    }
-                }
-                if (!isSuccessful) {
-                    AppLogger.logError("MenuRepository", "Initial menu fetch failed HTTP $responseCode", flowId = flowId)
-                    return@withContext Result.failure(Exception("خطا در دریافت جدول برنامه غذایی ($responseCode)"))
-                }
-
-                val classification = PageClassifier.classify(html, responseCode, finalUrl, flowId = flowId)
-
-                if (classification.pageType != PageClassifier.TYPE_RESERVATION) {
-                    AppLogger.log(
-                        LogEntry(
-                            timestamp = "",
-                            level = LogLevel.WARN,
+                val formBody = buildNavigateWeekBody(
+                    direction = WeekNavigationDirection.NEXT,
+                    currentMenu = currentMenu
+                )
+                when (val outcome = MenuDeltaExecutor.execute(formBody, currentMenu, flowId, navigateSpec)) {
+                    is MenuDeltaExecutor.Outcome.Success -> {
+                        AppLogger.logInfo(
                             component = "MenuRepository",
-                            operation = "InitialMenuPageBlocked",
-                            flowId = flowId,
-                            errorCategory = "NON_RESERVATION_PAGE_${classification.pageType}",
-                            parser = ParserDiagnostics(
-                                pageType = classification.pageType,
-                                htmlLength = html.length
-                            ),
-                            notice = NoticeDiagnostics(
-                                isNoticeDetected = classification.pageType == PageClassifier.TYPE_NOTICE,
-                                noticeType = classification.noticeType,
-                                actionUrl = classification.noticeActionUrl
-                            ),
-                            message = "Initial menu response classified as ${classification.pageType} (evidence: ${classification.evidence.joinToString()})"
+                            operation = "FetchUpcomingNextWeekSuccess",
+                            message = "Fetched next week '${outcome.updatedMenu.weekDateRange}' for FoodBasket",
+                            flowId = flowId
                         )
-                    )
-
-                    val failureException = when (classification.pageType) {
-                        PageClassifier.TYPE_SURVEY -> MandatorySurveyException(
-                            surveyMessage = classification.surveyMessage
-                                ?: "شرکت در نظرسنجی، برای استفاده از امکان رزرو در سامانه ضروری است.",
-                            surveyUrl = classification.surveyUrl ?: CullinanHttpClient.SURVEY_URL
-                        )
-                        PageClassifier.TYPE_MESSAGES -> UnreadMessagesException(classification.unreadMessageCount)
-                        PageClassifier.TYPE_NOTICE -> Exception("اطلاعیه در سامانه تغذیه دانشگاه فعال است و دسترسی به جدول رزرو مسدود می‌باشد")
-                        PageClassifier.TYPE_LOGIN -> Exception("نشست کاری در سامانه دانشگاه منقضی شده است. لطفاً مجدداً وارد شوید")
-                        else -> Exception("پاسخ سرور دانشگاه نامعتبر بوده یا با خطا مواجه شد")
+                        Result.success(listOf(currentMenu, outcome.updatedMenu))
                     }
-                    return@withContext Result.failure(failureException)
+                    is MenuDeltaExecutor.Outcome.Failure -> {
+                        AppLogger.logWarn(
+                            component = "MenuRepository",
+                            operation = "FetchUpcomingNextWeekSkipped",
+                            message = "Next-week fetch for FoodBasket did not succeed (${outcome.exception.message}); falling back to current week",
+                            flowId = flowId,
+                            errorCategory = "FOOD_BASKET_NEXT_WEEK_WARN"
+                        )
+                        Result.success(listOf(currentMenu))
+                    }
                 }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                AppLogger.logWarn(
+                    component = "MenuRepository",
+                    operation = "FetchUpcomingNextWeekException",
+                    message = "Exception fetching next week for FoodBasket: ${e.message}",
+                    flowId = flowId,
+                    errorCategory = "FOOD_BASKET_NEXT_WEEK_ERROR"
+                )
+                Result.success(listOf(currentMenu))
+            }
+        }
+    }
 
-                val menu = ReservationHtmlParser.parse(html, flowId = flowId)
+    private fun fetchInitialMenuInternal(flowId: String): Result<WeeklyMenu> {
+        return try {
+            val request = Request.Builder()
+                .url(CullinanHttpClient.RESERVATION_URL)
+                .get()
+                .header("Referer", CullinanHttpClient.BASE_URL)
+                .tag(LogContext::class.java, LogContext(flowId, "FetchInitialMenu"))
+                .build()
+
+            var isSuccessful = false
+            var responseCode = 0
+            var finalUrl = ""
+            var html = ""
+            CullinanHttpClient.executeCall(request).use { response ->
+                isSuccessful = response.isSuccessful
+                responseCode = response.code
+                finalUrl = response.request.url.toString()
+                if (isSuccessful) {
+                    html = response.body?.string() ?: ""
+                }
+            }
+            if (!isSuccessful) {
+                AppLogger.logError("MenuRepository", "Initial menu fetch failed HTTP $responseCode", flowId = flowId)
+                return Result.failure(Exception("خطا در دریافت جدول برنامه غذایی ($responseCode)"))
+            }
+
+            val classification = PageClassifier.classify(html, responseCode, finalUrl, flowId = flowId)
+
+            if (classification.pageType != PageClassifier.TYPE_RESERVATION) {
                 AppLogger.log(
                     LogEntry(
                         timestamp = "",
-                        level = LogLevel.INFO,
+                        level = LogLevel.WARN,
                         component = "MenuRepository",
-                        operation = "FetchInitialMenuSuccess",
+                        operation = "InitialMenuPageBlocked",
                         flowId = flowId,
-                        message = "Successfully loaded menu range: ${menu.weekDateRange}"
+                        errorCategory = "NON_RESERVATION_PAGE_${classification.pageType}",
+                        parser = ParserDiagnostics(
+                            pageType = classification.pageType,
+                            htmlLength = html.length
+                        ),
+                        notice = NoticeDiagnostics(
+                            isNoticeDetected = classification.pageType == PageClassifier.TYPE_NOTICE,
+                            noticeType = classification.noticeType,
+                            actionUrl = classification.noticeActionUrl
+                        ),
+                        message = "Initial menu response classified as ${classification.pageType} (evidence: ${classification.evidence.joinToString()})"
                     )
                 )
-                Result.success(menu)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                AppLogger.logError("MenuRepository", "Initial menu fetch exception: ${e.message}", e, flowId = flowId)
-                Result.failure(e)
+
+                val failureException = when (classification.pageType) {
+                    PageClassifier.TYPE_SURVEY -> MandatorySurveyException(
+                        surveyMessage = classification.surveyMessage
+                            ?: "شرکت در نظرسنجی، برای استفاده از امکان رزرو در سامانه ضروری است.",
+                        surveyUrl = classification.surveyUrl ?: CullinanHttpClient.SURVEY_URL
+                    )
+                    PageClassifier.TYPE_MESSAGES -> UnreadMessagesException(classification.unreadMessageCount)
+                    PageClassifier.TYPE_NOTICE -> Exception("اطلاعیه در سامانه تغذیه دانشگاه فعال است و دسترسی به جدول رزرو مسدود می‌باشد")
+                    PageClassifier.TYPE_LOGIN -> Exception("نشست کاری در سامانه دانشگاه منقضی شده است. لطفاً مجدداً وارد شوید")
+                    else -> Exception("پاسخ سرور دانشگاه نامعتبر بوده یا با خطا مواجه شد")
+                }
+                return Result.failure(failureException)
             }
+
+            val menu = ReservationHtmlParser.parse(html, flowId = flowId)
+            AppLogger.log(
+                LogEntry(
+                    timestamp = "",
+                    level = LogLevel.INFO,
+                    component = "MenuRepository",
+                    operation = "FetchInitialMenuSuccess",
+                    flowId = flowId,
+                    message = "Successfully loaded menu range: ${menu.weekDateRange}"
+                )
+            )
+            Result.success(menu)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            AppLogger.logError("MenuRepository", "Initial menu fetch exception: ${e.message}", e, flowId = flowId)
+            Result.failure(e)
         }
     }
 

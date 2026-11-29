@@ -176,6 +176,8 @@ internal fun QuickReservedSlotsSection(
     selectedMeal: BasketMealType,
     selectedReserveType: BasketReserveType,
     enabled: Boolean,
+    includesNextWeek: Boolean = false,
+    isLoadingSuggestions: Boolean = false,
     onSelectQuickSlot: (QuickReservedSlot) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -186,10 +188,15 @@ internal fun QuickReservedSlotsSection(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "وعده‌های رزروشده هفته جاری",
+                text = if (includesNextWeek) {
+                    "وعده‌های قابل فروش (امروز و هفته آینده)"
+                } else {
+                    "وعده‌های قابل فروش (امروز تا پایان هفته)"
+                },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("basket_quick_slots_title")
             )
             if (quickSlots.isNotEmpty()) {
                 Text(
@@ -201,20 +208,58 @@ internal fun QuickReservedSlotsSection(
         }
         Spacer(modifier = Modifier.height(8.dp))
 
-        if (quickSlots.isEmpty()) {
+        if (isLoadingSuggestions) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = TealPrimaryContainer.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .testTag("basket_suggestions_loading")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = TealPrimary,
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Text(
+                        text = if (includesNextWeek) {
+                            "در حال دریافت برنامه هفته آینده..."
+                        } else {
+                            "در حال دریافت پیشنهادهای هفته پیش رو..."
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TealPrimaryDark
+                    )
+                }
+            }
+        }
+
+        if (quickSlots.isEmpty() && !isLoadingSuggestions) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("basket_quick_slots_empty")
             ) {
                 Text(
-                    text = "در منوی هفتگی بارگذاری‌شده رزرو فعالی دیده نشد؛ می‌توانید تاریخ جلالی و وعده دلخواه را از فرم زیر استعلام بگیرید.",
+                    text = if (includesNextWeek) {
+                        "در بازه امروز تا پایان هفته آینده رزرو فعالی دیده نشد؛ می‌توانید تاریخ جلالی و وعده دلخواه را از فرم زیر استعلام بگیرید."
+                    } else {
+                        "در بازه امروز تا پایان هفته جاری رزرو فعالی دیده نشد؛ می‌توانید تاریخ جلالی و وعده دلخواه را از فرم زیر استعلام بگیرید."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(12.dp)
                 )
             }
-        } else {
+        } else if (quickSlots.isNotEmpty()) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(vertical = 2.dp)

@@ -92,7 +92,7 @@ fun FoodBasketScreen(
                 subMode = uiState.subMode,
                 avatarBytes = profileAvatarBytes,
                 onOpenProfile = onOpenProfile,
-                onRefreshPage = { viewModel.refreshPage() },
+                onRefreshPage = { viewModel.refreshPage(forceRefreshSuggestions = true) },
                 onLogout = onLogout,
                 isRefreshing = uiState.isInitializingPage,
                 isLoggingOut = isLoggingOut,
@@ -224,6 +224,8 @@ fun FoodBasketScreen(
                                     selectedMeal = uiState.selectedMealType,
                                     selectedReserveType = uiState.selectedReserveType,
                                     enabled = !uiState.isBusy,
+                                    includesNextWeek = uiState.includesNextWeekSuggestions,
+                                    isLoadingSuggestions = uiState.isLoadingSuggestions,
                                     onSelectQuickSlot = { viewModel.selectQuickSlot(it) }
                                 )
                             }
