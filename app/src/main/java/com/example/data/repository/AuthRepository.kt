@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import com.example.data.crypto.RsaEncryptor
+import com.example.data.local.PersistedSessionMeta
 import com.example.data.logger.AppLogger
 import com.example.data.logger.LogContext
 import com.example.data.logger.LogEntry
@@ -9,6 +10,7 @@ import com.example.data.model.LoginPageState
 import com.example.data.model.UserSession
 import com.example.data.model.WeeklyMenu
 import com.example.data.network.CullinanHttpClient
+import com.example.data.parser.PageClassifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -16,6 +18,19 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
+import org.jsoup.Jsoup
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
+
+sealed class SessionValidationOutcome {
+    data object NoSession : SessionValidationOutcome()
+    data class Valid(val session: UserSession) : SessionValidationOutcome()
+    data class Expired(val reason: String) : SessionValidationOutcome()
+    data class NetworkOrServerError(val message: String, val httpStatus: Int? = null) : SessionValidationOutcome()
+}
 
 enum class LogoutStrategy {
     DIRECT_PAGE_STATE,
@@ -229,6 +244,354 @@ class AuthRepository(
                 Result.failure(e)
             }
         }
+    }
+
+    /**
+     * Validates a previously persisted session cookie against the live portal server
+     * without clearing existing cookies or MasterPageTracker beforehand and without hitting Login.aspx.
+     */
+    suspend fun validatePersistedSession(
+        savedMeta: PersistedSessionMeta? = null
+    ): SessionValidationOutcome = withContext(Dispatchers.IO) {
+        val flowId = AppLogger.generateFlowId("session_restore")
+        sessionMutex.withLock {
+            val probeUrlStr = CullinanHttpClient.RESERVATION_URL
+            val probeUrl = probeUrlStr.toHttpUrlOrNull()
+                ?: return@withLock SessionValidationOutcome.NetworkOrServerError("نشانی سامانه معتبر نیست.")
+
+            if (!CullinanHttpClient.cookieJar.hasSessionCookieForUrl(probeUrl)) {
+                AppLogger.logInfo(
+                    component = "AuthRepository",
+                    operation = "ValidateSessionSkipped",
+                    flowId = flowId,
+                    message = "No persisted ASP.NET_SessionId cookie available for validation"
+                )
+                return@withLock SessionValidationOutcome.NoSession
+            }
+
+            AppLogger.logInfo(
+                component = "AuthRepository",
+                operation = "ValidatePersistedSessionStart",
+                flowId = flowId,
+                message = "Validating persisted session against portal (sessionFp=${CullinanHttpClient.cookieJar.getSessionFingerprint(probeUrl.host)})"
+            )
+
+            try {
+                var currentUrl = probeUrlStr
+                var sawMessagesRedirect = false
+                var sawSurveyRedirect = false
+                val maxHops = 3
+
+                for (hop in 0..maxHops) {
+                    val request = Request.Builder()
+                        .url(currentUrl)
+                        .get()
+                        .header("Referer", CullinanHttpClient.BASE_URL)
+                        .tag(LogContext::class.java, LogContext(flowId, "ValidatePersistedSession"))
+                        .build()
+
+                    var statusCode = 0
+                    var location = ""
+                    var isSuccessful = false
+                    var html = ""
+
+                    CullinanHttpClient.executeCallNoRedirect(request).use { response ->
+                        statusCode = response.code
+                        location = response.header("Location") ?: ""
+                        isSuccessful = response.isSuccessful
+                        if (isSuccessful) {
+                            html = response.body?.string() ?: ""
+                        }
+                    }
+
+                    if (statusCode in 300..399 && location.isNotBlank()) {
+                        val resolvedUrl = request.url.resolve(location)?.toString() ?: location
+                        if (location.contains("Login.aspx", ignoreCase = true) ||
+                            resolvedUrl.contains("Login.aspx", ignoreCase = true)
+                        ) {
+                            CullinanHttpClient.clearLocalSession()
+                            AppLogger.logInfo(
+                                component = "AuthRepository",
+                                operation = "ValidateSessionExpiredRedirect",
+                                flowId = flowId,
+                                message = "Server redirected validation request to Login.aspx (HTTP $statusCode); cleared stale session"
+                            )
+                            return@withLock SessionValidationOutcome.Expired(
+                                "نشست قبلی شما منقضی شده است؛ لطفاً دوباره وارد شوید."
+                            )
+                        }
+
+                        if (resolvedUrl.contains("MyMessage.aspx", ignoreCase = true)) {
+                            sawMessagesRedirect = true
+                        }
+                        if (resolvedUrl.contains("Survey", ignoreCase = true)) {
+                            sawSurveyRedirect = true
+                        }
+                        currentUrl = resolvedUrl
+                        continue
+                    }
+
+                    if (statusCode == 401 || statusCode == 403) {
+                        CullinanHttpClient.clearLocalSession()
+                        AppLogger.logWarn(
+                            component = "AuthRepository",
+                            operation = "ValidateSessionUnauthorized",
+                            flowId = flowId,
+                            message = "Portal rejected persisted session with HTTP $statusCode; cleared stale session"
+                        )
+                        return@withLock SessionValidationOutcome.Expired(
+                            "اعتبار نشست شما در سامانه منقضی شده است؛ لطفاً دوباره وارد شوید."
+                        )
+                    }
+
+                    if (statusCode in 500..599 || statusCode == 408 || statusCode == 429) {
+                        AppLogger.logWarn(
+                            component = "AuthRepository",
+                            operation = "ValidateSessionServerBusy",
+                            flowId = flowId,
+                            errorCategory = "SESSION_RESTORE_HTTP_$statusCode",
+                            message = "Temporary server status HTTP $statusCode while validating session; preserving cookies"
+                        )
+                        return@withLock SessionValidationOutcome.NetworkOrServerError(
+                            message = "سرور سامانه موقتاً پاسخگو نیست (کد $statusCode). می‌توانید دوباره تلاش کنید.",
+                            httpStatus = statusCode
+                        )
+                    }
+
+                    if (!isSuccessful) {
+                        AppLogger.logWarn(
+                            component = "AuthRepository",
+                            operation = "ValidateSessionHttpError",
+                            flowId = flowId,
+                            errorCategory = "SESSION_RESTORE_HTTP_$statusCode",
+                            message = "Unexpected HTTP $statusCode while validating session; preserving cookies"
+                        )
+                        return@withLock SessionValidationOutcome.NetworkOrServerError(
+                            message = "خطا در بررسی وضعیت نشست با سرور (کد $statusCode).",
+                            httpStatus = statusCode
+                        )
+                    }
+
+                    val classification = PageClassifier.classify(
+                        html = html,
+                        httpStatusCode = statusCode,
+                        finalUrl = currentUrl,
+                        flowId = flowId
+                    )
+
+                    return@withLock when (classification.pageType) {
+                        PageClassifier.TYPE_LOGIN -> {
+                            CullinanHttpClient.clearLocalSession()
+                            AppLogger.logInfo(
+                                component = "AuthRepository",
+                                operation = "ValidateSessionLoginDom",
+                                flowId = flowId,
+                                message = "Portal returned Login DOM during session check; cleared stale session"
+                            )
+                            SessionValidationOutcome.Expired(
+                                "نشست قبلی شما منقضی شده است؛ لطفاً دوباره وارد شوید."
+                            )
+                        }
+
+                        PageClassifier.TYPE_ERROR -> {
+                            AppLogger.logWarn(
+                                component = "AuthRepository",
+                                operation = "ValidateSessionPortalError",
+                                flowId = flowId,
+                                errorCategory = "SESSION_RESTORE_PORTAL_ERROR",
+                                message = "Portal returned server error page during session check; preserving cookies"
+                            )
+                            SessionValidationOutcome.NetworkOrServerError(
+                                message = "سرور سامانه موقتاً با خطا مواجه شده است. لطفاً دوباره تلاش کنید.",
+                                httpStatus = statusCode
+                            )
+                        }
+
+                        PageClassifier.TYPE_RESERVATION -> {
+                            val session = extractUserSessionFromHtml(
+                                html = html,
+                                savedMeta = savedMeta,
+                                hasUnreadMessages = sawMessagesRedirect,
+                                hasMandatorySurvey = sawSurveyRedirect
+                            )
+                            AppLogger.logInfo(
+                                component = "AuthRepository",
+                                operation = "ValidateSessionSuccess",
+                                flowId = flowId,
+                                message = "Persisted session confirmed valid on Reservation page"
+                            )
+                            SessionValidationOutcome.Valid(session)
+                        }
+
+                        PageClassifier.TYPE_MESSAGES -> {
+                            val hasUnread = sawMessagesRedirect ||
+                                classification.hasUnreadMessages ||
+                                classification.unreadMessageCount > 0
+                            val session = extractUserSessionFromHtml(
+                                html = html,
+                                savedMeta = savedMeta,
+                                hasUnreadMessages = hasUnread,
+                                hasMandatorySurvey = sawSurveyRedirect
+                            )
+                            AppLogger.logInfo(
+                                component = "AuthRepository",
+                                operation = "ValidateSessionSuccessMessages",
+                                flowId = flowId,
+                                message = "Persisted session valid with messages state (hasUnread=$hasUnread, count=${classification.unreadMessageCount})"
+                            )
+                            SessionValidationOutcome.Valid(session)
+                        }
+
+                        PageClassifier.TYPE_SURVEY -> {
+                            val session = extractUserSessionFromHtml(
+                                html = html,
+                                savedMeta = savedMeta,
+                                hasUnreadMessages = sawMessagesRedirect,
+                                hasMandatorySurvey = true
+                            )
+                            AppLogger.logInfo(
+                                component = "AuthRepository",
+                                operation = "ValidateSessionSuccessSurvey",
+                                flowId = flowId,
+                                message = "Persisted session valid with mandatory survey gate"
+                            )
+                            SessionValidationOutcome.Valid(session)
+                        }
+
+                        PageClassifier.TYPE_NOTICE,
+                        PageClassifier.TYPE_PROFILE,
+                        PageClassifier.TYPE_FOOD_BASKET_SALE -> {
+                            val session = extractUserSessionFromHtml(
+                                html = html,
+                                savedMeta = savedMeta,
+                                hasUnreadMessages = sawMessagesRedirect,
+                                hasMandatorySurvey = sawSurveyRedirect
+                            )
+                            AppLogger.logInfo(
+                                component = "AuthRepository",
+                                operation = "ValidateSessionSuccessOtherPortalPage",
+                                flowId = flowId,
+                                message = "Persisted session valid (pageType=${classification.pageType})"
+                            )
+                            SessionValidationOutcome.Valid(session)
+                        }
+
+                        else -> {
+                            if (LogoutFormParser.isAuthenticatedMasterPage(html)) {
+                                val session = extractUserSessionFromHtml(
+                                    html = html,
+                                    savedMeta = savedMeta,
+                                    hasUnreadMessages = sawMessagesRedirect,
+                                    hasMandatorySurvey = sawSurveyRedirect
+                                )
+                                AppLogger.logInfo(
+                                    component = "AuthRepository",
+                                    operation = "ValidateSessionSuccessMaster",
+                                    flowId = flowId,
+                                    message = "Persisted session confirmed via authenticated Master page markers"
+                                )
+                                SessionValidationOutcome.Valid(session)
+                            } else {
+                                AppLogger.logWarn(
+                                    component = "AuthRepository",
+                                    operation = "ValidateSessionUnrecognizedHtml",
+                                    flowId = flowId,
+                                    errorCategory = "SESSION_RESTORE_UNKNOWN_HTML",
+                                    message = "Unrecognized HTML (len=${html.length}) returned during session validation; preserving cookies"
+                                )
+                                SessionValidationOutcome.NetworkOrServerError(
+                                    message = "پاسخ معتبری از سامانه دانشگاه دریافت نشد. لطفاً اتصال اینترنت را بررسی کرده و دوباره تلاش کنید."
+                                )
+                            }
+                        }
+                    }
+                }
+
+                AppLogger.logWarn(
+                    component = "AuthRepository",
+                    operation = "ValidateSessionTooManyRedirects",
+                    flowId = flowId,
+                    errorCategory = "SESSION_RESTORE_REDIRECT_LIMIT",
+                    message = "Redirect hop limit exceeded while validating session; preserving cookies"
+                )
+                SessionValidationOutcome.NetworkOrServerError(
+                    message = "پاسخ سامانه دارای تغییر مسیرهای بیش از حد بود. لطفاً دوباره تلاش کنید."
+                )
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                val msg = when {
+                    e is UnknownHostException -> "اتصال به اینترنت برقرار نیست یا نشانی سرور قابل دسترسی نمی‌باشد."
+                    e is SocketTimeoutException -> "زمان انتظار برای پاسخ سرور دانشگاه به پایان رسید."
+                    e is ConnectException -> "امکان برقراری اتصال با سرور سامانه تغذیه وجود ندارد."
+                    e is SSLException -> "در برقراری اتصال امن (SSL) با سرور خطا رخ داد. در صورت نیاز حالت سازگاری را بررسی کنید."
+                    e is IOException -> "خطای شبکه در ارتباط با سرور دانشگاه رخ داد."
+                    else -> "خطا در بررسی وضعیت نشست: ${e.message ?: "نامشخص"}"
+                }
+                AppLogger.logWarn(
+                    component = "AuthRepository",
+                    operation = "ValidateSessionNetworkFailure",
+                    flowId = flowId,
+                    errorCategory = "SESSION_RESTORE_NETWORK_ERROR",
+                    message = "Network/SSL error validating session (${e.javaClass.simpleName}); preserving cookies",
+                    throwable = e
+                )
+                SessionValidationOutcome.NetworkOrServerError(message = msg)
+            }
+        }
+    }
+
+    private fun extractUserSessionFromHtml(
+        html: String,
+        savedMeta: PersistedSessionMeta?,
+        hasUnreadMessages: Boolean,
+        hasMandatorySurvey: Boolean
+    ): UserSession {
+        var studentName = ""
+        var studentNumber = ""
+        var creditText = ""
+
+        if (html.isNotBlank()) {
+            try {
+                val doc = Jsoup.parse(html)
+                val titleBoxValue = doc.select("#cphMain_titleBoxValue").text().trim()
+                if (titleBoxValue.isNotEmpty()) {
+                    val cleanTitle = titleBoxValue.removePrefix("کاربر:").trim()
+                    val parts = cleanTitle.split("-")
+                    if (parts.isNotEmpty()) studentName = parts[0].trim()
+                    if (parts.size > 1) studentNumber = parts[1].trim()
+                }
+                if (studentName.isEmpty()) {
+                    studentName = doc.select("#divUsername, .divUsername").text().trim()
+                }
+                if (studentNumber.isEmpty()) {
+                    studentNumber = doc.select("#lblIdNumber").text().trim()
+                }
+                var rawCredit = doc.select("#cphMain_lblCreditValue").text().trim()
+                if (rawCredit.isEmpty()) {
+                    rawCredit = doc.select("#lblUserCreditPrice, #ctl00_lblUserCreditPrice").text().trim()
+                }
+                creditText = rawCredit.removePrefix("اعتبار شما:").trim()
+            } catch (_: Exception) {
+                // Keep metadata fallbacks safely
+            }
+        }
+
+        val finalStudentNumber = studentNumber.ifBlank {
+            savedMeta?.studentNumber?.ifBlank { savedMeta.username } ?: ""
+        }
+        val finalStudentName = studentName.ifBlank { savedMeta?.studentName ?: "" }
+        val finalUsername = savedMeta?.username?.ifBlank { finalStudentNumber } ?: finalStudentNumber
+
+        return UserSession(
+            isLoggedIn = true,
+            username = finalUsername,
+            studentName = finalStudentName,
+            studentNumber = finalStudentNumber,
+            nationalId = "",
+            creditFormatted = creditText,
+            hasUnreadMessages = hasUnreadMessages,
+            hasMandatorySurvey = hasMandatorySurvey
+        )
     }
 
     suspend fun logoutFromServer(currentMenu: WeeklyMenu? = null): Result<Boolean> {

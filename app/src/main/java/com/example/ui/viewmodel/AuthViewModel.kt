@@ -8,13 +8,18 @@ import com.example.data.captcha.solver.CaptchaSolver
 import com.example.data.captcha.solver.MlKitCaptchaSolver
 import com.example.data.captcha.solver.OcrDiagnosticReport
 import com.example.data.captcha.solver.OcrModuleController
+import com.example.data.local.EncryptedSessionStore
+import com.example.data.local.PersistedSessionMeta
+import com.example.data.local.SessionPersistence
 import com.example.data.local.UserPreferences
 import com.example.data.logger.AppLogger
 import com.example.data.logger.LogEntry
 import com.example.data.logger.LogLevel
 import com.example.data.model.LoginPageState
 import com.example.data.model.UserSession
+import com.example.data.network.CullinanHttpClient
 import com.example.data.repository.AuthRepository
+import com.example.data.repository.SessionValidationOutcome
 import com.example.data.security.BiometricAuthenticator
 import com.example.data.security.BiometricCapabilityChecker
 import com.example.data.security.BiometricHelper
@@ -26,6 +31,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+sealed interface SessionRestoreState {
+    data object Checking : SessionRestoreState
+    data class BiometricRequired(
+        val session: UserSession,
+        val isDeviceSecurityUnavailable: Boolean = false,
+        val errorMessage: String? = null
+    ) : SessionRestoreState
+    data class Restored(val session: UserSession) : SessionRestoreState
+    data class NetworkError(val message: String) : SessionRestoreState
+    data class RequiresLogin(val noticeMessage: String? = null) : SessionRestoreState
+}
+
 class AuthViewModel(
     application: Application,
     private val authRepository: AuthRepository,
@@ -34,7 +51,8 @@ class AuthViewModel(
     private val captchaSolverFactory: () -> CaptchaSolver = { MlKitCaptchaSolver() },
     private val ocrModuleAvailabilityChecker: suspend () -> Boolean = {
         OcrModuleController.isModuleReadyForSolve(application)
-    }
+    },
+    private val sessionStore: SessionPersistence = EncryptedSessionStore.getInstance(application)
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(
@@ -113,8 +131,18 @@ class AuthViewModel(
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
-    val isCompatibilityModeActive: StateFlow<Boolean> = com.example.data.network.CullinanHttpClient.isCompatibilityModeActive
+    val isCompatibilityModeActive: StateFlow<Boolean> = CullinanHttpClient.isCompatibilityModeActive
 
+    private val _sessionRestoreState = MutableStateFlow<SessionRestoreState>(
+        if (sessionStore.hasRestorableSession()) {
+            SessionRestoreState.Checking
+        } else {
+            SessionRestoreState.RequiresLogin(noticeMessage = null)
+        }
+    )
+    val sessionRestoreState: StateFlow<SessionRestoreState> = _sessionRestoreState.asStateFlow()
+
+    private var restoreSessionJob: Job? = null
     private var loadPageJob: Job? = null
     private var refreshCaptchaJob: Job? = null
     private var captchaSolveJob: Job? = null
@@ -125,21 +153,190 @@ class AuthViewModel(
     private var suppressAutoFillAfterLogout: Boolean = false
 
     init {
+        CullinanHttpClient.attachSessionPersistence(sessionStore)
         syncCredentialState(initialLoad = true)
+        val hasRestorable = sessionStore.hasRestorableSession()
         AppLogger.logDebug(
             "AuthViewModel",
             "Init",
-            "AuthViewModel initialized (rememberMe=${_rememberMe.value}, encryptionAvailable=${_isEncryptionAvailable.value}, biometricRequired=${_requiresBiometricUnlock.value}, failClosedUnavailable=${_biometricUnavailableWhileLocked.value}, autoCaptchaEnabled=${_isAutoCaptchaEnabled.value})"
+            "AuthViewModel initialized (hasRestorableSession=$hasRestorable, rememberMe=${_rememberMe.value}, encryptionAvailable=${_isEncryptionAvailable.value}, biometricRequired=${_requiresBiometricUnlock.value}, failClosedUnavailable=${_biometricUnavailableWhileLocked.value}, autoCaptchaEnabled=${_isAutoCaptchaEnabled.value})"
         )
-        loadLoginPage()
+        if (hasRestorable) {
+            attemptSessionRestore()
+        } else {
+            loadLoginPage()
+        }
     }
 
     fun toggleCompatibilityMode() {
-        val current = com.example.data.network.CullinanHttpClient.isCompatibilityModeActive.value
+        val current = CullinanHttpClient.isCompatibilityModeActive.value
         val next = !current
-        com.example.data.network.CullinanHttpClient.setCompatibilityMode(next)
+        CullinanHttpClient.setCompatibilityMode(next)
         AppLogger.logAction("Login SSL Compatibility toggled", "enabled=$next")
+        when (_sessionRestoreState.value) {
+            is SessionRestoreState.RequiresLogin -> loadLoginPage()
+            is SessionRestoreState.NetworkError -> retrySessionRestore()
+            else -> Unit
+        }
+    }
+
+    fun attemptSessionRestore() {
+        if (_sessionRestoreState.value is SessionRestoreState.Restored) return
+        if (restoreSessionJob?.isActive == true) return
+        if (!sessionStore.hasRestorableSession()) {
+            sessionStore.clearSession()
+            _sessionRestoreState.value = SessionRestoreState.RequiresLogin(noticeMessage = null)
+            loadLoginPage()
+            return
+        }
+
+        // Never invoke fetchLoginPage() while checking a persisted session (would clear cookies/MasterPageTracker)
+        loadPageJob?.cancel()
+        refreshCaptchaJob?.cancel()
+        cancelCaptchaSolveAndClearStatus(clearSoftMessage = true)
+        _sessionRestoreState.value = SessionRestoreState.Checking
+
+        restoreSessionJob = viewModelScope.launch {
+            val savedMeta = sessionStore.loadSessionMeta()
+            when (val outcome = authRepository.validatePersistedSession(savedMeta)) {
+                is SessionValidationOutcome.NoSession -> {
+                    sessionStore.clearSession()
+                    _sessionRestoreState.value = SessionRestoreState.RequiresLogin(noticeMessage = null)
+                    loadLoginPage()
+                }
+                is SessionValidationOutcome.Valid -> {
+                    val session = outcome.session
+                    sessionStore.updateStudentMetadata(session.studentName, session.studentNumber)
+                    if (userPrefs.isBiometricLockEnabled) {
+                        val canAuth = biometricCapabilityChecker.canAuthenticate(getApplication())
+                        _sessionRestoreState.value = SessionRestoreState.BiometricRequired(
+                            session = session,
+                            isDeviceSecurityUnavailable = !canAuth
+                        )
+                        AppLogger.logInfo(
+                            "AuthViewModel",
+                            "SessionRestoreBiometricGate",
+                            "Validated session requires biometric unlock (canAuth=$canAuth)"
+                        )
+                    } else {
+                        _sessionRestoreState.value = SessionRestoreState.Restored(session)
+                        AppLogger.logInfo(
+                            "AuthViewModel",
+                            "SessionRestoreCompleted",
+                            "Persisted session restored directly (unread=${session.hasUnreadMessages}, survey=${session.hasMandatorySurvey})"
+                        )
+                    }
+                }
+                is SessionValidationOutcome.Expired -> {
+                    CullinanHttpClient.clearLocalSession()
+                    sessionStore.clearSession()
+                    val reason = outcome.reason.ifBlank { "نشست قبلی شما منقضی شده است؛ لطفاً دوباره وارد شوید." }
+                    _sessionRestoreState.value = SessionRestoreState.RequiresLogin(noticeMessage = reason)
+                    AppLogger.logInfo(
+                        "AuthViewModel",
+                        "SessionRestoreExpired",
+                        "Persisted session rejected by server; cleared and returning to login"
+                    )
+                    loadLoginPage(preserveNoticeMessage = reason)
+                }
+                is SessionValidationOutcome.NetworkOrServerError -> {
+                    // Keep persisted cookies intact for Retry
+                    _sessionRestoreState.value = SessionRestoreState.NetworkError(outcome.message)
+                    AppLogger.logWarn(
+                        component = "AuthViewModel",
+                        operation = "SessionRestoreNetworkError",
+                        message = "Temporary network/server failure during session validation; offering retry"
+                    )
+                }
+            }
+        }
+    }
+
+    fun retrySessionRestore() {
+        val current = _sessionRestoreState.value
+        if (current is SessionRestoreState.NetworkError || current is SessionRestoreState.Checking) {
+            attemptSessionRestore()
+        }
+    }
+
+    fun authenticateSessionRestoreWithBiometrics(authenticator: BiometricAuthenticator?) {
+        val current = _sessionRestoreState.value as? SessionRestoreState.BiometricRequired ?: return
+        if (!userPrefs.isBiometricLockEnabled) {
+            _sessionRestoreState.value = SessionRestoreState.Restored(current.session)
+            return
+        }
+        if (!biometricCapabilityChecker.canAuthenticate(getApplication())) {
+            _sessionRestoreState.value = current.copy(
+                isDeviceSecurityUnavailable = true,
+                errorMessage = "قفل بیومتریک فعال است اما اثر انگشت یا قفل صفحه روی دستگاه در دسترس نیست."
+            )
+            return
+        }
+        if (authenticator == null) {
+            _sessionRestoreState.value = current.copy(
+                errorMessage = "امکان نمایش پنجره احراز هویت بیومتریک در این صفحه وجود ندارد."
+            )
+            return
+        }
+        authenticator.authenticate(
+            title = "تأیید هویت برای ورود",
+            subtitle = "نشست شما معتبر است. برای ورود به حساب کاربری، اثر انگشت یا قفل دستگاه را تأیید کنید.",
+            onSuccess = {
+                val latest = _sessionRestoreState.value
+                if (latest is SessionRestoreState.BiometricRequired) {
+                    if (userPrefs.isBiometricLockEnabled && !biometricCapabilityChecker.canAuthenticate(getApplication())) {
+                        _sessionRestoreState.value = latest.copy(
+                            isDeviceSecurityUnavailable = true,
+                            errorMessage = "قفل بیومتریک در دسترس نیست؛ بازیابی نشست مسدود شد."
+                        )
+                    } else {
+                        _sessionRestoreState.value = SessionRestoreState.Restored(latest.session)
+                        AppLogger.logInfo("AuthViewModel", "SessionRestoreBiometricUnlocked", "Biometric unlock succeeded; entering active session")
+                    }
+                }
+            },
+            onError = { errMsg ->
+                val latest = _sessionRestoreState.value
+                if (latest is SessionRestoreState.BiometricRequired) {
+                    _sessionRestoreState.value = latest.copy(errorMessage = errMsg)
+                }
+            },
+            onCancelled = {
+                val latest = _sessionRestoreState.value
+                if (latest is SessionRestoreState.BiometricRequired) {
+                    _sessionRestoreState.value = latest.copy(errorMessage = null)
+                }
+            }
+        )
+    }
+
+    fun refreshBiometricRestoreState() {
+        val current = _sessionRestoreState.value as? SessionRestoreState.BiometricRequired ?: return
+        if (!userPrefs.isBiometricLockEnabled) {
+            _sessionRestoreState.value = SessionRestoreState.Restored(current.session)
+            return
+        }
+        val canAuth = biometricCapabilityChecker.canAuthenticate(getApplication())
+        if (current.isDeviceSecurityUnavailable == canAuth) {
+            _sessionRestoreState.value = current.copy(
+                isDeviceSecurityUnavailable = !canAuth,
+                errorMessage = if (canAuth) null else current.errorMessage
+            )
+        }
+    }
+
+    fun abandonRestoreAndGoToLogin() {
+        restoreSessionJob?.cancel()
+        restoreSessionJob = null
+        CullinanHttpClient.clearLocalSession()
+        sessionStore.clearSession()
+        _sessionRestoreState.value = SessionRestoreState.RequiresLogin(noticeMessage = null)
+        AppLogger.logInfo("AuthViewModel", "SessionRestoreAbandoned", "User chose to clear persisted session and open login screen")
         loadLoginPage()
+    }
+
+    fun updatePersistedStudentInfo(studentName: String, studentNumber: String) {
+        sessionStore.updateStudentMetadata(studentName, studentNumber)
     }
 
     fun syncCredentialState(initialLoad: Boolean = false) {
@@ -399,7 +596,7 @@ class AuthViewModel(
         }
     }
 
-    fun loadLoginPage() {
+    fun loadLoginPage(preserveNoticeMessage: String? = null) {
         loadPageJob?.cancel()
         refreshCaptchaJob?.cancel()
         cancelCaptchaSolveAndClearStatus(clearSoftMessage = true)
@@ -407,7 +604,7 @@ class AuthViewModel(
         AppLogger.logInfo("AuthViewModel", "LoadLoginPage", "Loading initial Login.aspx state and captcha")
         loadPageJob = viewModelScope.launch {
             _isLoading.value = true
-            _errorMessage.value = null
+            _errorMessage.value = preserveNoticeMessage
             val result = authRepository.fetchLoginPage()
             result.onSuccess { state ->
                 _pageState.value = state
@@ -503,6 +700,19 @@ class AuthViewModel(
             )
 
             result.onSuccess { session ->
+                // Persist active session cookies & minimal user metadata in encrypted storage
+                // completely independently of Remember Me credential storage.
+                val currentCookies = CullinanHttpClient.cookieJar.snapshotAllCookies()
+                sessionStore.persistAuthenticatedSession(
+                    cookies = currentCookies,
+                    meta = PersistedSessionMeta(
+                        username = user,
+                        studentName = session.studentName,
+                        studentNumber = session.studentNumber.ifBlank { user },
+                        savedAtMs = System.currentTimeMillis()
+                    )
+                )
+
                 if (_rememberMe.value && userPrefs.isEncryptionAvailable) {
                     userPrefs.rememberMe = true
                     userPrefs.saveCredentials(user, pass)
@@ -518,6 +728,7 @@ class AuthViewModel(
                 _requiresBiometricUnlock.value = false
                 _biometricUnavailableWhileLocked.value = false
                 _canQuickFillSavedCredentials.value = false
+                _sessionRestoreState.value = SessionRestoreState.Restored(session)
                 AppLogger.logInfo("AuthViewModel", "LoginSuccess", "Login succeeded (hasUnreadMessages=${session.hasUnreadMessages})")
                 onSuccess(session)
             }.onFailure { error ->
@@ -541,11 +752,17 @@ class AuthViewModel(
         }
     }
 
-    fun onLogout() {
+    @JvmOverloads
+    fun onLogout(expiredNotice: String? = null) {
+        restoreSessionJob?.cancel()
+        restoreSessionJob = null
         cancelCaptchaSolveAndClearStatus(clearSoftMessage = true)
+        CullinanHttpClient.clearLocalSession()
+        sessionStore.clearSession()
+        _sessionRestoreState.value = SessionRestoreState.RequiresLogin(noticeMessage = expiredNotice)
         captchaImageVersion++
         _captchaInput.value = ""
-        _errorMessage.value = null
+        _errorMessage.value = expiredNotice
         // Always clear transient in-memory credentials and password visibility on logout
         _username.value = ""
         _password.value = ""
@@ -572,7 +789,7 @@ class AuthViewModel(
             suppressAutoFillAfterLogout = hasSaved
             _canQuickFillSavedCredentials.value = hasSaved
         }
-        loadLoginPage()
+        loadLoginPage(preserveNoticeMessage = expiredNotice)
     }
 
     fun clearError() {
@@ -737,6 +954,7 @@ class AuthViewModel(
     }
 
     override fun onCleared() {
+        restoreSessionJob?.cancel()
         loadPageJob?.cancel()
         refreshCaptchaJob?.cancel()
         captchaSolveJob?.cancel()

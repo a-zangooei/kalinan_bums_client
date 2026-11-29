@@ -60,6 +60,10 @@ object CullinanHttpClient {
     val masterPageTracker = MasterPageTracker()
     val portalSessionMutex = kotlinx.coroutines.sync.Mutex()
 
+    fun attachSessionPersistence(store: com.example.data.local.CookiePersistenceStore?) {
+        cookieJar.attachPersistentStore(store)
+    }
+
     fun clearLocalSession() {
         masterPageTracker.clear("clear_local_session")
         cookieJar.clear()

@@ -24,21 +24,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.local.EncryptedSessionStore
 import com.example.data.local.UserPreferences
 import com.example.data.logger.AppLogger
 import com.example.data.model.UserSession
+import com.example.data.network.CullinanHttpClient
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.PersianRtlLayout
 import com.example.ui.components.UpdateDialog
 import com.example.ui.components.UpdateStatusDialog
 import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.MenuScreen
+import com.example.ui.screens.SessionRestoreScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.CullinanTheme
 import com.example.ui.theme.TealPrimary
@@ -47,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import com.example.data.repository.AuthRepository
 import com.example.ui.viewmodel.AuthViewModel
 import com.example.ui.viewmodel.MenuViewModel
+import com.example.ui.viewmodel.SessionRestoreState
 import com.example.ui.viewmodel.UpdateViewModel
 import kotlinx.coroutines.launch
 
@@ -75,6 +80,7 @@ class MainActivity : FragmentActivity() {
         AppLogger.init(applicationContext)
         AppLogger.installCrashHandler(applicationContext)
         com.example.data.captcha.lab.CaptchaLabController.init(applicationContext)
+        CullinanHttpClient.attachSessionPersistence(EncryptedSessionStore.getInstance(applicationContext))
         AppLogger.logAction("Application Started")
 
         enableEdgeToEdge()
@@ -102,8 +108,9 @@ fun KalinanApp(
     onThemeChanged: (com.example.data.model.AppThemeMode) -> Unit
 ) {
     var activeSession by remember { mutableStateOf<UserSession?>(null) }
-    var isPreLoginSettingsOpen by remember { mutableStateOf(false) }
-    var selectedBottomTab by remember { mutableIntStateOf(TAB_RESERVATION) }
+    var isPreLoginSettingsOpen by rememberSaveable { mutableStateOf(false) }
+    var selectedBottomTab by rememberSaveable { mutableIntStateOf(TAB_RESERVATION) }
+    var hasInitializedSessionTab by rememberSaveable { mutableStateOf(false) }
 
     val authViewModel: AuthViewModel = viewModel()
     val menuViewModel: MenuViewModel = viewModel()
@@ -122,9 +129,44 @@ fun KalinanApp(
     val profileAvatarBytes by profileViewModel.avatarBytes.collectAsStateWithLifecycle()
     val profileState by profileViewModel.profileState.collectAsStateWithLifecycle()
     val isProfileSheetOpen by profileViewModel.isProfileSheetOpen.collectAsStateWithLifecycle()
+    val sessionRestoreState by authViewModel.sessionRestoreState.collectAsStateWithLifecycle()
+    val isCompatibilityModeActive by authViewModel.isCompatibilityModeActive.collectAsStateWithLifecycle()
+
+    val activateUserSession: (UserSession) -> Unit = remember(messagesViewModel, profileViewModel) {
+        { userSession ->
+            if (activeSession == null) {
+                activeSession = userSession
+                if (!hasInitializedSessionTab) {
+                    hasInitializedSessionTab = true
+                    messagesViewModel.loadMessages()
+                    profileViewModel.ensureAvatarLoaded()
+                    selectedBottomTab = if (userSession.hasUnreadMessages) {
+                        TAB_MESSAGES
+                    } else {
+                        TAB_RESERVATION
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(sessionRestoreState) {
+        val state = sessionRestoreState
+        if (state is SessionRestoreState.Restored && activeSession == null) {
+            activateUserSession(state.session)
+            AppLogger.logAction(
+                "Persisted session activated (hasUnreadMessages: ${state.session.hasUnreadMessages}, hasMandatorySurvey: ${state.session.hasMandatorySurvey}, initialTab=$selectedBottomTab)"
+            )
+        }
+    }
 
     LaunchedEffect(weeklyMenuState) {
         foodBasketViewModel.updateWeeklyMenu(weeklyMenuState)
+        weeklyMenuState?.let { menu ->
+            if (activeSession != null && (menu.studentName.isNotBlank() || menu.studentNumber.isNotBlank())) {
+                authViewModel.updatePersistedStudentInfo(menu.studentName, menu.studentNumber)
+            }
+        }
     }
 
     val isMandatoryBlocking = (activeSession?.hasUnreadMessages == true || menuBlockedByUnread || messagesState.hasUnreadMessages) && !messagesState.isReservationUnlocked
@@ -146,6 +188,7 @@ fun KalinanApp(
             BackHandler {
                 isPreLoginSettingsOpen = false
                 authViewModel.syncCredentialState(initialLoad = false)
+                authViewModel.refreshBiometricRestoreState()
                 AppLogger.logAction("Pre-login Settings closed via Back")
             }
 
@@ -155,35 +198,51 @@ fun KalinanApp(
                 onNavigateBack = {
                     isPreLoginSettingsOpen = false
                     authViewModel.syncCredentialState(initialLoad = false)
+                    authViewModel.refreshBiometricRestoreState()
                     AppLogger.logAction("Pre-login Settings closed via Back button")
                 },
                 onCheckForUpdates = { updateViewModel.checkForUpdates(isManual = true) },
                 isCheckingForUpdates = isCheckingUpdates,
                 onSecuritySettingsChanged = {
                     authViewModel.syncCredentialState(initialLoad = false)
+                    authViewModel.refreshBiometricRestoreState()
                 },
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            LoginScreen(
-                viewModel = authViewModel,
-                onLoginSuccess = { userSession ->
-                    activeSession = userSession
-                    messagesViewModel.loadMessages()
-                    profileViewModel.ensureAvatarLoaded()
-                    if (userSession.hasUnreadMessages) {
-                        selectedBottomTab = TAB_MESSAGES
-                    } else {
-                        selectedBottomTab = TAB_RESERVATION
-                    }
-                    AppLogger.logAction("User logged in (hasUnreadMessages: ${userSession.hasUnreadMessages}, initialTab=$selectedBottomTab)")
-                },
-                onOpenSettings = {
-                    isPreLoginSettingsOpen = true
-                    AppLogger.logAction("Opened pre-login Settings")
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+            when (val restoreState = sessionRestoreState) {
+                is SessionRestoreState.RequiresLogin -> {
+                    LoginScreen(
+                        viewModel = authViewModel,
+                        onLoginSuccess = { userSession ->
+                            activateUserSession(userSession)
+                            AppLogger.logAction("User logged in (hasUnreadMessages: ${userSession.hasUnreadMessages}, initialTab=$selectedBottomTab)")
+                        },
+                        onOpenSettings = {
+                            isPreLoginSettingsOpen = true
+                            AppLogger.logAction("Opened pre-login Settings")
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                else -> {
+                    SessionRestoreScreen(
+                        restoreState = restoreState,
+                        isCompatibilityModeActive = isCompatibilityModeActive,
+                        onRetryRestore = { authViewModel.retrySessionRestore() },
+                        onAbandonAndGoToLogin = { authViewModel.abandonRestoreAndGoToLogin() },
+                        onRequestBiometricUnlock = { authenticator ->
+                            authViewModel.authenticateSessionRestoreWithBiometrics(authenticator)
+                        },
+                        onRefreshBiometricCapability = { authViewModel.refreshBiometricRestoreState() },
+                        onOpenSettings = {
+                            isPreLoginSettingsOpen = true
+                            AppLogger.logAction("Opened Settings during session restore error")
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
         }
     } else {
         var isLoggingOut by remember { mutableStateOf(false) }
@@ -210,8 +269,9 @@ fun KalinanApp(
                 profileViewModel.clearSession()
                 activeSession = null
                 activeSurveyUrl = null
+                hasInitializedSessionTab = false
                 selectedBottomTab = TAB_RESERVATION
-                com.example.data.network.CullinanHttpClient.clearLocalSession()
+                CullinanHttpClient.clearLocalSession()
                 val webViewCookiesCleared = runCatching {
                     android.webkit.CookieManager.getInstance().apply {
                         removeAllCookies(null)
@@ -219,7 +279,12 @@ fun KalinanApp(
                     }
                     true
                 }.getOrDefault(false)
-                authViewModel.onLogout()
+                val expiryNotice = if (reason.contains("expired", ignoreCase = true)) {
+                    "نشست شما منقضی شده است؛ لطفاً دوباره وارد شوید."
+                } else {
+                    null
+                }
+                authViewModel.onLogout(expiryNotice)
                 AppLogger.logInfo(
                     component = "Logout",
                     operation = "LogoutLocalCleanupComplete",

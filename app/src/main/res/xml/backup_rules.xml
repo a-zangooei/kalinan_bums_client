@@ -3,5 +3,6 @@
     <!-- Exclude sensitive credentials and session files from full backup -->
     <exclude domain="sharedpref" path="cullinan_user_prefs.xml"/>
     <exclude domain="sharedpref" path="cullinan_encrypted_prefs.xml"/>
+    <exclude domain="sharedpref" path="cullinan_encrypted_session_prefs.xml"/>
     <exclude domain="sharedpref" path="."/>
 </full-backup-content>
