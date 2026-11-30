@@ -365,6 +365,7 @@ internal fun FoodBasketQueryCard(
     onReserveTypeSelected: (BasketReserveType) -> Unit,
     onMealTypeSelected: (BasketMealType) -> Unit,
     onReloadClick: () -> Unit,
+    isLunchOnlyMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -384,7 +385,7 @@ internal fun FoodBasketQueryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "تعیین بازه زمانی و وعده غذایی",
+                    text = if (isLunchOnlyMode) "انتخاب تاریخ و نوع رزرو" else "تعیین بازه زمانی و وعده غذایی",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -482,47 +483,52 @@ internal fun FoodBasketQueryCard(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "وعده غذایی",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            if (!isLunchOnlyMode) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.testTag("basket_meal_type_section")
                 ) {
-                    BasketMealType.entries.forEach { meal ->
-                        val selected = selectedMealType == meal
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onMealTypeSelected(meal) },
-                            enabled = !isBusy,
-                            leadingIcon = if (selected) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Default.Restaurant,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
+                    Text(
+                        text = "وعده غذایی",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BasketMealType.entries.forEach { meal ->
+                            val selected = selectedMealType == meal
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onMealTypeSelected(meal) },
+                                enabled = !isBusy,
+                                leadingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Default.Restaurant,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                } else null,
+                                label = {
+                                    Text(
+                                        text = meal.titlePersian,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                                     )
-                                }
-                            } else null,
-                            label = {
-                                Text(
-                                    text = meal.titlePersian,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = TealPrimaryContainer,
-                                selectedLabelColor = TealPrimaryDark,
-                                selectedLeadingIconColor = TealPrimaryDark
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .testTag("basket_meal_type_${meal.formValue}")
-                        )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = TealPrimaryContainer,
+                                    selectedLabelColor = TealPrimaryDark,
+                                    selectedLeadingIconColor = TealPrimaryDark
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("basket_meal_type_${meal.formValue}")
+                            )
+                        }
                     }
                 }
             }

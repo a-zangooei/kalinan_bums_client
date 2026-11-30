@@ -38,6 +38,9 @@ class MenuViewModel(
     private val _selectedMealFilter = MutableStateFlow<MealType?>(null) // null means All meals
     val selectedMealFilter: StateFlow<MealType?> = _selectedMealFilter.asStateFlow()
 
+    private val _isLunchOnlyMode = MutableStateFlow(false)
+    val isLunchOnlyMode: StateFlow<Boolean> = _isLunchOnlyMode.asStateFlow()
+
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
@@ -158,7 +161,11 @@ class MenuViewModel(
             return
         }
 
-        val activeTabId = _selectedMealFilter.value?.tabId ?: MealType.LUNCH.tabId
+        val activeTabId = if (_isLunchOnlyMode.value) {
+            MealType.LUNCH.tabId
+        } else {
+            _selectedMealFilter.value?.tabId ?: MealType.LUNCH.tabId
+        }
         AppLogger.logInfo("MenuViewModel", "NavigateWeek", "Navigating $direction (currentOffset=${_weekOffset.value}, tabId=$activeTabId)")
         navigateJob?.cancel()
         navigateJob = viewModelScope.launch {
@@ -306,9 +313,20 @@ class MenuViewModel(
         AppLogger.logDebug("MenuViewModel", "SelectDay", "Selected dayIndex=$clamped")
     }
 
+    fun setLunchOnlyMode(enabled: Boolean) {
+        _isLunchOnlyMode.value = enabled
+        if (enabled) {
+            _selectedMealFilter.value = MealType.LUNCH
+        } else if (_selectedMealFilter.value == MealType.LUNCH) {
+            _selectedMealFilter.value = null
+        }
+        AppLogger.logDebug("MenuViewModel", "SetLunchOnlyMode", "isLunchOnly=$enabled")
+    }
+
     fun selectMealFilter(filter: MealType?) {
-        _selectedMealFilter.value = filter
-        AppLogger.logDebug("MenuViewModel", "SelectMealFilter", "Filter=${filter?.name ?: "ALL"}")
+        val resolved = if (_isLunchOnlyMode.value) MealType.LUNCH else filter
+        _selectedMealFilter.value = resolved
+        AppLogger.logDebug("MenuViewModel", "SelectMealFilter", "Filter=${resolved?.name ?: "ALL"}")
     }
 
     fun refresh() {

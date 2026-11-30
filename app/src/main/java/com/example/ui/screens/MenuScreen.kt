@@ -83,6 +83,7 @@ fun MenuScreen(
     val userFeedback by viewModel.userFeedback.collectAsStateWithLifecycle()
     val weekOffset by viewModel.weekOffset.collectAsStateWithLifecycle()
     val surveyBlockInfo by viewModel.surveyBlockInfo.collectAsStateWithLifecycle()
+    val isLunchOnlyMode by viewModel.isLunchOnlyMode.collectAsStateWithLifecycle()
 
     var showProfileDialog by remember { mutableStateOf(false) }
     var mealToReserve by remember { mutableStateOf<MealItem?>(null) }
@@ -92,11 +93,12 @@ fun MenuScreen(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
-    val flattenedMenu = remember(weeklyMenu, selectedMealFilter) {
+    val flattenedMenu = remember(weeklyMenu, selectedMealFilter, isLunchOnlyMode) {
         buildFlattenedMenuList(
             weeklyMenu = weeklyMenu,
             selectedMealFilter = selectedMealFilter,
-            headerItemCount = 3
+            headerItemCount = 3,
+            isLunchOnlyMode = isLunchOnlyMode
         )
     }
 
@@ -178,6 +180,7 @@ fun MenuScreen(
         },
         hasMenuForSwipe = { currentHasMenu },
         swipeKey = viewModel,
+        isLunchOnlyMode = isLunchOnlyMode,
         modifier = modifier
     )
 
@@ -253,6 +256,7 @@ internal fun MenuScreenContent(
     avatarBytes: ByteArray? = null,
     surveyBlockInfo: SurveyBlockInfo? = null,
     onOpenSurvey: (String) -> Unit = {},
+    isLunchOnlyMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     PersianRtlLayout {
@@ -354,7 +358,8 @@ internal fun MenuScreenContent(
                                 selectedDayIndex = selectedDayIndex,
                                 selectedMealFilter = selectedMealFilter,
                                 onDayClick = onDaySelected,
-                                onMealFilterClick = onMealFilterSelected
+                                onMealFilterClick = onMealFilterSelected,
+                                isLunchOnlyMode = isLunchOnlyMode
                             )
                         }
 

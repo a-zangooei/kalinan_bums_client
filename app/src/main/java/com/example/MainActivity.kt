@@ -92,6 +92,7 @@ class MainActivity : FragmentActivity() {
             val context = LocalContext.current
             val userPrefs = remember { UserPreferences(context) }
             var currentThemeMode by remember { mutableStateOf(userPrefs.themeMode) }
+            var isLocalStudentOnly by remember { mutableStateOf(userPrefs.isLocalStudentOnly) }
 
             CullinanTheme(themeMode = currentThemeMode) {
                 KalinanApp(
@@ -99,6 +100,11 @@ class MainActivity : FragmentActivity() {
                     onThemeChanged = { newTheme ->
                         currentThemeMode = newTheme
                         userPrefs.themeMode = newTheme
+                    },
+                    isLocalStudentOnly = isLocalStudentOnly,
+                    onLocalStudentOnlyChanged = { enabled ->
+                        isLocalStudentOnly = enabled
+                        userPrefs.isLocalStudentOnly = enabled
                     }
                 )
             }
@@ -109,7 +115,9 @@ class MainActivity : FragmentActivity() {
 @Composable
 fun KalinanApp(
     currentThemeMode: com.example.data.model.AppThemeMode,
-    onThemeChanged: (com.example.data.model.AppThemeMode) -> Unit
+    onThemeChanged: (com.example.data.model.AppThemeMode) -> Unit,
+    isLocalStudentOnly: Boolean = false,
+    onLocalStudentOnlyChanged: (Boolean) -> Unit = {}
 ) {
     var activeSession by remember { mutableStateOf<UserSession?>(null) }
     var isPreLoginSettingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -201,6 +209,11 @@ fun KalinanApp(
         }
     }
 
+    LaunchedEffect(isLocalStudentOnly) {
+        menuViewModel.setLunchOnlyMode(isLocalStudentOnly)
+        foodBasketViewModel.setLunchOnlyMode(isLocalStudentOnly)
+    }
+
     val isMandatoryBlocking = (activeSession?.hasUnreadMessages == true || menuBlockedByUnread || messagesState.hasUnreadMessages) && !messagesState.isReservationUnlocked
 
     val context = LocalContext.current
@@ -239,6 +252,7 @@ fun KalinanApp(
                     authViewModel.syncCredentialState(initialLoad = false)
                     authViewModel.refreshBiometricRestoreState()
                 },
+                onLocalStudentOnlyChanged = onLocalStudentOnlyChanged,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -655,6 +669,7 @@ fun KalinanApp(
                         onSecuritySettingsChanged = {
                             authViewModel.syncCredentialState(initialLoad = false)
                         },
+                        onLocalStudentOnlyChanged = onLocalStudentOnlyChanged,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(paddingValues)

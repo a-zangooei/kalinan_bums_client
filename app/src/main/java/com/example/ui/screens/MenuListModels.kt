@@ -116,7 +116,8 @@ fun filterMealsForDay(day: DayMenu, filter: MealType?): List<MealItem> {
 fun buildFlattenedMenuList(
     weeklyMenu: WeeklyMenu?,
     selectedMealFilter: MealType?,
-    headerItemCount: Int = 3
+    headerItemCount: Int = 3,
+    isLunchOnlyMode: Boolean = false
 ): FlattenedMenuList {
     val visibleDays = weeklyMenu?.days?.filter { it.dayIndex in 0..4 }.orEmpty()
     if (visibleDays.isEmpty()) {
@@ -127,14 +128,19 @@ fun buildFlattenedMenuList(
         )
     }
 
+    val effectiveFilter = if (isLunchOnlyMode) MealType.LUNCH else selectedMealFilter
     val dayPills = ArrayList<DayPillModel>(visibleDays.size)
     val rows = ArrayList<MenuListRow>(visibleDays.size * 4)
     val dayScrollIndices = HashMap<Int, Int>(visibleDays.size)
 
     for (i in visibleDays.indices) {
         val day = visibleDays[i]
-        val hasReserved = day.meals.values.any { mealList ->
-            mealList.any { it.status.isReserved }
+        val hasReserved = if (isLunchOnlyMode) {
+            day.meals[MealType.LUNCH]?.any { it.status.isReserved } == true
+        } else {
+            day.meals.values.any { mealList ->
+                mealList.any { it.status.isReserved }
+            }
         }
         dayPills.add(
             DayPillModel(
@@ -154,12 +160,12 @@ fun buildFlattenedMenuList(
             )
         )
 
-        val dayMeals = filterMealsForDay(day, selectedMealFilter)
+        val dayMeals = filterMealsForDay(day, effectiveFilter)
         if (dayMeals.isEmpty()) {
             rows.add(
                 MenuListRow.DayEmptyRow(
                     dayIndex = day.dayIndex,
-                    filterTitlePersian = selectedMealFilter?.titlePersian
+                    filterTitlePersian = effectiveFilter?.titlePersian
                 )
             )
         } else {

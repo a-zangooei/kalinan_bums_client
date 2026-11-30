@@ -242,7 +242,8 @@ fun FoodBasketScreen(
                                     onFillToday = { viewModel.fillTodayDate() },
                                     onReserveTypeSelected = { viewModel.onReserveTypeSelected(it) },
                                     onMealTypeSelected = { viewModel.onMealTypeSelected(it) },
-                                    onReloadClick = { viewModel.loadCurrentSlot() }
+                                    onReloadClick = { viewModel.loadCurrentSlot() },
+                                    isLunchOnlyMode = uiState.isLunchOnlyMode
                                 )
                             }
 

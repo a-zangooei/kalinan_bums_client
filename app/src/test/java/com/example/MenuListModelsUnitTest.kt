@@ -197,4 +197,58 @@ class MenuListModelsUnitTest {
         assertTrue(isMealActionable(reservedTwoBtns))
         assertEquals("meal_card_reserved_2btn", MenuListRow.MealCardRow(reservedTwoBtns).contentType)
     }
+
+    @Test
+    fun buildFlattenedMenuList_inLunchOnlyModeHidesBreakfastAndDinnerAndChecksLunchReservation() {
+        val sat = DayMenu(
+            dayIndex = 0,
+            dayName = "شنبه",
+            isToday = true,
+            meals = mapOf(
+                MealType.BREAKFAST to listOf(sampleMeal("b0", 0, MealType.BREAKFAST, ReservationStatus.RESERVED)),
+                MealType.LUNCH to listOf(sampleMeal("l0", 0, MealType.LUNCH, ReservationStatus.NOT_RESERVED)),
+                MealType.DINNER to listOf(sampleMeal("d0", 0, MealType.DINNER, ReservationStatus.RESERVED_LOCKED))
+            )
+        )
+        val sun = DayMenu(
+            dayIndex = 1,
+            dayName = "یکشنبه",
+            meals = mapOf(
+                MealType.BREAKFAST to listOf(sampleMeal("b1", 1, MealType.BREAKFAST, ReservationStatus.RESERVED)),
+                MealType.DINNER to listOf(sampleMeal("d1", 1, MealType.DINNER, ReservationStatus.RESERVED))
+            )
+        )
+        val mon = DayMenu(
+            dayIndex = 2,
+            dayName = "دوشنبه",
+            meals = mapOf(
+                MealType.LUNCH to listOf(sampleMeal("l2", 2, MealType.LUNCH, ReservationStatus.RESERVED))
+            )
+        )
+        val menu = WeeklyMenu(
+            weekDateRange = "1405/09/07 الی 1405/09/13",
+            days = listOf(sat, sun, mon)
+        )
+
+        val flattened = buildFlattenedMenuList(
+            weeklyMenu = menu,
+            selectedMealFilter = null,
+            headerItemCount = 3,
+            isLunchOnlyMode = true
+        )
+
+        // Only Lunch cards should exist
+        val renderedMeals = flattened.rows.filterIsInstance<MenuListRow.MealCardRow>().map { it.meal.id }
+        assertEquals(listOf("l0", "l2"), renderedMeals)
+
+        // Day pill hasReserved must reflect ONLY Lunch reservations
+        assertFalse(flattened.dayPills[0].hasReserved) // Sat has Breakfast/Dinner reserved, Lunch unreserved
+        assertFalse(flattened.dayPills[1].hasReserved) // Sun has no Lunch at all
+        assertTrue(flattened.dayPills[2].hasReserved)  // Mon has Lunch reserved
+
+        // Sun has no Lunch meals, so it renders a Lunch empty row
+        val sunEmpty = flattened.rows.filterIsInstance<MenuListRow.DayEmptyRow>().single()
+        assertEquals(1, sunEmpty.dayIndex)
+        assertEquals("ناهار", sunEmpty.filterTitlePersian)
+    }
 }

@@ -67,7 +67,8 @@ data class FoodBasketUiState(
     val errorMessage: String? = null,
     val hasUnreadMessagesBlocked: Boolean = false,
     val surveyBlockInfo: SurveyBlockInfo? = null,
-    val sessionExpiredMessage: String? = null
+    val sessionExpiredMessage: String? = null,
+    val isLunchOnlyMode: Boolean = false
 ) {
     val isBusy: Boolean
         get() = isInitializingPage || isReloadingSlot || isExecutingTransaction || isRecoveringFromTimeout
@@ -209,6 +210,24 @@ class FoodBasketViewModel(
         }
     }
 
+    fun setLunchOnlyMode(enabled: Boolean) {
+        val prev = _uiState.value
+        if (prev.isLunchOnlyMode == enabled && (!enabled || prev.selectedMealType == BasketMealType.LUNCH)) {
+            return
+        }
+        _uiState.update { state ->
+            val keepItem = !enabled || state.currentItem?.slot?.mealType == BasketMealType.LUNCH
+            val keepEmptySlot = !enabled || state.noReservationForSlot?.mealType == BasketMealType.LUNCH
+            state.copy(
+                isLunchOnlyMode = enabled,
+                selectedMealType = if (enabled) BasketMealType.LUNCH else state.selectedMealType,
+                currentItem = if (keepItem) state.currentItem else null,
+                noReservationForSlot = if (keepEmptySlot) state.noReservationForSlot else null
+            )
+        }
+        recomputeQuickReservedSlots()
+    }
+
     private fun resolveEffectiveTodayJalali(): String {
         val serverDefault = _uiState.value.pageSession?.defaultDateJalali.orEmpty()
         if (serverDefault.isNotBlank() && FoodBasketDateUtils.parseJalaliParts(serverDefault) != null) {
@@ -229,6 +248,7 @@ class FoodBasketViewModel(
     }
 
     private fun recomputeQuickReservedSlots() {
+        val lunchOnly = _uiState.value.isLunchOnlyMode
         val today = resolveEffectiveTodayJalali()
         val isThuOrFri = FoodBasketDateUtils.isThursdayOrFriday(today)
         val windowEnd = FoodBasketDateUtils.computeSuggestionWindowEndDate(today) ?: today
@@ -255,6 +275,7 @@ class FoodBasketViewModel(
             }
             .flatMap { day ->
                 day.meals.entries
+                    .filter { (mealType, _) -> !lunchOnly || mealType == MealType.LUNCH }
                     .sortedBy { mealOrder[it.key] ?: 99 }
                     .flatMap { (mealType, meals) ->
                         meals
@@ -318,9 +339,10 @@ class FoodBasketViewModel(
 
     fun onMealTypeSelected(mealType: BasketMealType) {
         if (_uiState.value.isExecutingTransaction) return
-        _uiState.update {
-            it.copy(
-                selectedMealType = mealType,
+        _uiState.update { state ->
+            val effectiveMeal = if (state.isLunchOnlyMode) BasketMealType.LUNCH else mealType
+            state.copy(
+                selectedMealType = effectiveMeal,
                 errorMessage = null
             )
         }
@@ -328,10 +350,11 @@ class FoodBasketViewModel(
 
     fun selectQuickSlot(quick: QuickReservedSlot) {
         if (_uiState.value.isBusy) return
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            val effectiveMeal = if (state.isLunchOnlyMode) BasketMealType.LUNCH else quick.mealType
+            state.copy(
                 jalaliDateInput = quick.jalaliDate,
-                selectedMealType = quick.mealType,
+                selectedMealType = effectiveMeal,
                 selectedReserveType = BasketReserveType.WEEKLY,
                 currentItem = null,
                 noReservationForSlot = null,
@@ -356,9 +379,10 @@ class FoodBasketViewModel(
             return
         }
 
+        val effectiveMeal = if (current.isLunchOnlyMode) BasketMealType.LUNCH else current.selectedMealType
         val targetSlot = BasketSlot(
             jalaliDate = normalizedDate,
-            mealType = current.selectedMealType,
+            mealType = effectiveMeal,
             reserveType = current.selectedReserveType
         )
 
@@ -549,8 +573,12 @@ class FoodBasketViewModel(
         suggestionsFetchJob = null
         cachedDaysByDate.clear()
         nextWeekFetchedForToday = null
+        val keepLunchOnly = _uiState.value.isLunchOnlyMode
         _isTransactionInProgress.value = false
-        _uiState.value = FoodBasketUiState()
+        _uiState.value = FoodBasketUiState(
+            isLunchOnlyMode = keepLunchOnly,
+            selectedMealType = BasketMealType.LUNCH
+        )
     }
 
     private suspend fun ensureActivePageSession(): BasketPageSession? {

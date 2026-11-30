@@ -258,4 +258,25 @@ class SecurityPreferencesUnitTest {
         assertFalse(sanitizedEntry.message.contains("MySecret99"))
         assertFalse(sanitizedEntry.exceptionMessage!!.contains("4031987654"))
     }
+
+    @Test
+    fun testLocalStudentOnlyPreferencePersistsInUiPrefsAndSurvivesCredentialClear() {
+        val prefs1 = UserPreferences(context, fakeSecureFactory())
+        assertFalse(prefs1.isLocalStudentOnly)
+
+        prefs1.rememberMe = true
+        prefs1.saveCredentials("403111222", "Pass123!")
+        prefs1.isLocalStudentOnly = true
+        assertTrue(prefs1.isLocalStudentOnly)
+
+        // Simulating logout / clearing saved credentials must NOT reset isLocalStudentOnly
+        prefs1.clearCredentials()
+        prefs1.rememberMe = false
+
+        val prefs2 = UserPreferences(context, fakeSecureFactory())
+        assertTrue(prefs2.isLocalStudentOnly)
+
+        prefs2.isLocalStudentOnly = false
+        assertFalse(UserPreferences(context, fakeSecureFactory()).isLocalStudentOnly)
+    }
 }

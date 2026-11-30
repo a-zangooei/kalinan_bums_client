@@ -201,6 +201,13 @@ class UserPreferences @VisibleForTesting internal constructor(
             AppLogger.logInfo("UserPreferences", "AutoCaptchaChanged", "Auto captcha recognition set to $value")
         }
 
+    var isLocalStudentOnly: Boolean
+        get() = uiPrefs.getBoolean(KEY_LOCAL_STUDENT_ONLY, false)
+        set(value) {
+            uiPrefs.edit().putBoolean(KEY_LOCAL_STUDENT_ONLY, value).apply()
+            AppLogger.logInfo("UserPreferences", "LocalStudentOnlyChanged", "Local student lunch-only mode set to $value")
+        }
+
     fun hasSavedCredentials(): Boolean {
         val enc = securePrefs ?: return false
         val rem = enc.getBoolean(KEY_REMEMBER_ME, false)
@@ -240,6 +247,7 @@ class UserPreferences @VisibleForTesting internal constructor(
         internal const val KEY_THEME_MODE = "theme_mode"
         internal const val KEY_DEV_MODE = "dev_mode_unlocked"
         internal const val KEY_AUTO_CAPTCHA_ENABLED = "auto_captcha_enabled"
+        internal const val KEY_LOCAL_STUDENT_ONLY = "local_student_only"
         internal const val KEY_MIGRATION_VERSION = "crypto_migration_version"
         internal const val CURRENT_MIGRATION_VERSION = 2
     }

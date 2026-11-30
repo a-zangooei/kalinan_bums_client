@@ -406,4 +406,102 @@ class FoodBasketComposeTest {
         }
         assertEquals(1, dataSource.reloadCalls)
     }
+
+    @Test
+    fun lunchOnlyModeHidesMealSelectorAndNonLunchSuggestions() {
+        val dataSource = FixtureFoodBasketDataSource(
+            initialHtml = readFixture("FoodBasketSale_page_sanitized.html"),
+            reloadSequence = ArrayDeque(),
+            actionSequence = ArrayDeque()
+        )
+        val viewModel = FoodBasketViewModel(
+            repository = dataSource,
+            todayDateProvider = { "1405/09/03" }
+        )
+        viewModel.setLunchOnlyMode(true)
+        viewModel.updateWeeklyMenu(
+            WeeklyMenu(
+                weekDateRange = "1405/08/30 الی 1405/09/06",
+                days = listOf(
+                    DayMenu(
+                        dayIndex = 3,
+                        dayName = "سه‌شنبه",
+                        dateJalali = "1405/09/03",
+                        meals = mapOf(
+                            MealType.BREAKFAST to listOf(
+                                MealItem(
+                                    id = "b1",
+                                    mealType = MealType.BREAKFAST,
+                                    dayIndex = 3,
+                                    foodName = "صبحانه",
+                                    diningHall = "سلف نمونه",
+                                    priceRials = 50000L,
+                                    priceFormatted = "50,000 ریال",
+                                    calories = 0,
+                                    status = ReservationStatus.RESERVED,
+                                    count = 1
+                                )
+                            ),
+                            MealType.LUNCH to listOf(
+                                MealItem(
+                                    id = "l1",
+                                    mealType = MealType.LUNCH,
+                                    dayIndex = 3,
+                                    foodName = "قیمه",
+                                    diningHall = "سلف نمونه",
+                                    priceRials = 180000L,
+                                    priceFormatted = "180,000 ریال",
+                                    calories = 0,
+                                    status = ReservationStatus.RESERVED,
+                                    count = 1
+                                )
+                            ),
+                            MealType.DINNER to listOf(
+                                MealItem(
+                                    id = "d1",
+                                    mealType = MealType.DINNER,
+                                    dayIndex = 3,
+                                    foodName = "شام",
+                                    diningHall = "سلف نمونه",
+                                    priceRials = 120000L,
+                                    priceFormatted = "120,000 ریال",
+                                    calories = 0,
+                                    status = ReservationStatus.RESERVED,
+                                    count = 1
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        )
+
+        composeRule.setContent {
+            CullinanTheme {
+                FoodBasketScreen(
+                    viewModel = viewModel,
+                    onLogout = {},
+                    isLoggingOut = false,
+                    onOpenProfile = {},
+                    onOpenMessagesTab = {},
+                    onOpenSurveyWebView = {},
+                    onReloginRequired = {}
+                )
+            }
+        }
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            viewModel.uiState.value.pageSession != null && !viewModel.uiState.value.isBusy
+        }
+
+        composeRule.onNodeWithTag("basket_meal_type_section").assertDoesNotExist()
+        composeRule.onNodeWithTag("basket_meal_type_1").assertDoesNotExist()
+        composeRule.onNodeWithTag("basket_meal_type_2").assertDoesNotExist()
+        composeRule.onNodeWithTag("basket_meal_type_3").assertDoesNotExist()
+
+        scrollBasketTo("basket_quick_slot_1405/09/03_2")
+        composeRule.onNodeWithTag("basket_quick_slot_1405/09/03_2").assertIsDisplayed()
+        composeRule.onNodeWithTag("basket_quick_slot_1405/09/03_1").assertDoesNotExist()
+        composeRule.onNodeWithTag("basket_quick_slot_1405/09/03_3").assertDoesNotExist()
+    }
 }

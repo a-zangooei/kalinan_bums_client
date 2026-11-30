@@ -63,6 +63,7 @@ import com.example.ui.screens.captchalab.CaptchaLabScreen
 import com.example.ui.screens.settings.AboutVersionSection
 import com.example.ui.screens.settings.AutoCaptchaSettingsSection
 import com.example.ui.screens.settings.DeveloperToolsSection
+import com.example.ui.screens.settings.MealDisplayPreferencesSection
 import com.example.ui.screens.settings.NetworkStatusSection
 import com.example.ui.screens.settings.SecurityBiometricSection
 import com.example.ui.screens.settings.ThemeSelectionSection
@@ -76,6 +77,7 @@ fun SettingsScreen(
     onCheckForUpdates: (() -> Unit)? = null,
     isCheckingForUpdates: Boolean = false,
     onSecuritySettingsChanged: (() -> Unit)? = null,
+    onLocalStudentOnlyChanged: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -87,6 +89,7 @@ fun SettingsScreen(
     var isEncryptionAvailable by remember { mutableStateOf(userPrefs.isEncryptionAvailable) }
     var isBiometricEnabled by remember { mutableStateOf(userPrefs.isBiometricLockEnabled) }
     var isAutoCaptchaEnabled by remember { mutableStateOf(userPrefs.isAutoCaptchaEnabled) }
+    var isLocalStudentOnly by remember { mutableStateOf(userPrefs.isLocalStudentOnly) }
     var canUseBiometric by remember { mutableStateOf(BiometricHelper.canAuthenticate(context)) }
     var tapCounter by remember { mutableIntStateOf(0) }
     var showLogsDialog by remember { mutableStateOf(false) }
@@ -116,6 +119,7 @@ fun SettingsScreen(
                 isEncryptionAvailable = userPrefs.isEncryptionAvailable
                 isBiometricEnabled = userPrefs.isBiometricLockEnabled
                 isAutoCaptchaEnabled = userPrefs.isAutoCaptchaEnabled
+                isLocalStudentOnly = userPrefs.isLocalStudentOnly
                 canUseBiometric = BiometricHelper.canAuthenticate(context)
                 OcrModuleController.refreshStatus(context)
             }
@@ -143,6 +147,18 @@ fun SettingsScreen(
             userPrefs.themeMode = mode
             onThemeChanged(mode)
             AppLogger.logAction("Theme changed to ${mode.name}")
+        },
+        isLocalStudentOnly = isLocalStudentOnly,
+        onToggleLocalStudentOnly = { enabled ->
+            userPrefs.isLocalStudentOnly = enabled
+            isLocalStudentOnly = enabled
+            onLocalStudentOnlyChanged?.invoke(enabled)
+            val msg = if (enabled) {
+                "حالت بومی فعال شد؛ فقط وعده ناهار نمایش داده می‌شود."
+            } else {
+                "حالت عادی فعال شد؛ همه وعده‌ها نمایش داده می‌شوند."
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         },
         onToggleBiometric = { enable ->
             val authenticator = context.findFragmentActivity()?.let { BiometricHelper.forActivity(it) }
@@ -300,7 +316,9 @@ internal fun SettingsScreenContent(
     onDownloadOcrModule: () -> Unit = {},
     onOpenCaptchaLab: () -> Unit = {},
     isCaptchaLabArchivingActive: Boolean = false,
-    captchaLabArchivedCount: Int = 0
+    captchaLabArchivedCount: Int = 0,
+    isLocalStudentOnly: Boolean = false,
+    onToggleLocalStudentOnly: (Boolean) -> Unit = {}
 ) {
     PersianRtlLayout {
         Scaffold(
@@ -344,6 +362,13 @@ internal fun SettingsScreenContent(
                 ThemeSelectionSection(
                     currentThemeMode = currentThemeMode,
                     onSelectTheme = onSelectTheme
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                MealDisplayPreferencesSection(
+                    isLocalStudentOnly = isLocalStudentOnly,
+                    onToggleLocalStudentOnly = onToggleLocalStudentOnly
                 )
 
                 Spacer(modifier = Modifier.height(20.dp))

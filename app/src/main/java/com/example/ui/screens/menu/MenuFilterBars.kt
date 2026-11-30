@@ -43,7 +43,8 @@ internal fun MenuQuickJumpAndFilterBar(
     selectedDayIndex: Int,
     selectedMealFilter: MealType?,
     onDayClick: (DayPillModel) -> Unit,
-    onMealFilterClick: (MealType?) -> Unit
+    onMealFilterClick: (MealType?) -> Unit,
+    isLunchOnlyMode: Boolean = false
 ) {
     if (dayPills.isEmpty()) return
 
@@ -100,29 +101,32 @@ internal fun MenuQuickJumpAndFilterBar(
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        if (!isLunchOnlyMode) {
+            Spacer(modifier = Modifier.height(10.dp))
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-        ) {
-            FilterChip(
-                selected = selectedMealFilter == null,
-                onClick = { onMealFilterClick(null) },
-                label = { Text("همه وعده‌ها") },
-                colors = chipColors,
-                modifier = Modifier.testTag("filter_all_meals")
-            )
-            MealType.entries.forEach { mealType ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("menu_meal_filter_row")
+            ) {
                 FilterChip(
-                    selected = selectedMealFilter == mealType,
-                    onClick = { onMealFilterClick(mealType) },
-                    label = { Text(mealType.titlePersian) },
+                    selected = selectedMealFilter == null,
+                    onClick = { onMealFilterClick(null) },
+                    label = { Text("همه وعده‌ها") },
                     colors = chipColors,
-                    modifier = Modifier.testTag("filter_${mealType.name}")
+                    modifier = Modifier.testTag("filter_all_meals")
                 )
+                MealType.entries.forEach { mealType ->
+                    FilterChip(
+                        selected = selectedMealFilter == mealType,
+                        onClick = { onMealFilterClick(mealType) },
+                        label = { Text(mealType.titlePersian) },
+                        colors = chipColors,
+                        modifier = Modifier.testTag("filter_${mealType.name}")
+                    )
+                }
             }
         }
 

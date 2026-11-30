@@ -703,6 +703,74 @@ class FoodBasketUnitTest {
         assertEquals(listOf("غذای پنجشنبه", "فسنجان شنبه هفته بعد"), vm.uiState.value.quickReservedSlots.map { it.foodName })
     }
 
+    @Test
+    fun lunchOnlyModeFiltersQuickSlotsEnforcesLunchAndSurvivesClearSession() = runBlocking {
+        seedSessionCookie()
+        val htmlPage = readFixture("FoodBasketSale_page_sanitized.html") // defaultDate = 1405/09/03
+        val reloadDelta = readFixture("FoodBasket_reload_delta_sanitized.txt")
+        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody(htmlPage))
+        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody(reloadDelta))
+
+        val vm = FoodBasketViewModel(
+            repository = FoodBasketRepository(),
+            todayDateProvider = { "1405/09/03" }
+        )
+
+        val menu = buildSampleWeekMenu(
+            range = "1405/08/30 الی 1405/09/06",
+            dayEntries = listOf(
+                Triple(3, "سه‌شنبه", "1405/09/03") to mapOf(
+                    MealType.BREAKFAST to listOf(sampleMeal("صبحانه امروز", MealType.BREAKFAST, 3, ReservationStatus.RESERVED)),
+                    MealType.LUNCH to listOf(sampleMeal("ناهار امروز", MealType.LUNCH, 3, ReservationStatus.RESERVED)),
+                    MealType.DINNER to listOf(sampleMeal("شام امروز", MealType.DINNER, 3, ReservationStatus.RESERVED))
+                ),
+                Triple(4, "چهارشنبه", "1405/09/04") to mapOf(
+                    MealType.DINNER to listOf(sampleMeal("شام چهارشنبه", MealType.DINNER, 4, ReservationStatus.RESERVED))
+                )
+            )
+        )
+
+        vm.refreshPage()
+        awaitCondition { vm.uiState.value.pageSession != null && !vm.uiState.value.isBusy }
+        vm.syncReservationMenu(menu)
+        assertEquals(4, vm.uiState.value.quickReservedSlots.size)
+
+        // Enable Lunch-only ("بومی هستم")
+        vm.setLunchOnlyMode(true)
+        assertTrue(vm.uiState.value.isLunchOnlyMode)
+        assertEquals(BasketMealType.LUNCH, vm.uiState.value.selectedMealType)
+        assertEquals(
+            listOf("ناهار امروز"),
+            vm.uiState.value.quickReservedSlots.map { it.foodName }
+        )
+
+        // Selecting Breakfast is ignored and stays locked on Lunch
+        vm.onMealTypeSelected(BasketMealType.BREAKFAST)
+        assertEquals(BasketMealType.LUNCH, vm.uiState.value.selectedMealType)
+
+        // Reload sends drpFoodType=2 (Lunch)
+        vm.onJalaliDateChanged("1405/09/03")
+        vm.loadCurrentSlot()
+        awaitCondition { vm.uiState.value.currentItem != null && !vm.uiState.value.isBusy }
+
+        mockWebServer.takeRequest() // GET
+        val reloadReq = mockWebServer.takeRequest()
+        val reloadPairs = decodeFormPairs(reloadReq.body.readUtf8())
+        assertEquals("2", reloadPairs.first { it.first == "ctl00\$cphMain\$drpFoodType" }.second)
+
+        // Logout clears session data while preserving device-level isLunchOnlyMode
+        vm.clearSession()
+        assertTrue(vm.uiState.value.isLunchOnlyMode)
+        assertEquals(BasketMealType.LUNCH, vm.uiState.value.selectedMealType)
+        assertTrue(vm.uiState.value.quickReservedSlots.isEmpty())
+
+        // Turning Lunch-only off shows all meals again
+        vm.setLunchOnlyMode(false)
+        vm.syncReservationMenu(menu)
+        assertFalse(vm.uiState.value.isLunchOnlyMode)
+        assertEquals(4, vm.uiState.value.quickReservedSlots.size)
+    }
+
     private fun sampleMeal(
         foodName: String,
         mealType: MealType,
