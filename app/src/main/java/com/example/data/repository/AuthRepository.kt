@@ -30,7 +30,11 @@ sealed class SessionValidationOutcome {
     data object NoSession : SessionValidationOutcome()
     data class Valid(val session: UserSession) : SessionValidationOutcome()
     data class Expired(val reason: String) : SessionValidationOutcome()
-    data class NetworkOrServerError(val message: String, val httpStatus: Int? = null) : SessionValidationOutcome()
+    data class NetworkOrServerError(
+        val message: String,
+        val httpStatus: Int? = null,
+        val isSslError: Boolean = false
+    ) : SessionValidationOutcome()
 }
 
 enum class LogoutStrategy {
@@ -520,23 +524,20 @@ class AuthRepository @JvmOverloads constructor(
                 )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                val msg = when {
-                    e is UnknownHostException -> "اتصال به اینترنت برقرار نیست یا نشانی سرور قابل دسترسی نمی‌باشد."
-                    e is SocketTimeoutException -> "زمان انتظار برای پاسخ سرور دانشگاه به پایان رسید."
-                    e is ConnectException -> "امکان برقراری اتصال با سرور سامانه تغذیه وجود ندارد."
-                    e is SSLException -> "در برقراری اتصال امن (SSL) با سرور خطا رخ داد. در صورت نیاز حالت سازگاری را بررسی کنید."
-                    e is IOException -> "خطای شبکه در ارتباط با سرور دانشگاه رخ داد."
-                    else -> "خطا در بررسی وضعیت نشست: ${e.message ?: "نامشخص"}"
-                }
+                val isSsl = com.example.data.network.NetworkErrorMapper.isSslHandshakeFailure(e)
+                val msg = com.example.data.network.NetworkErrorMapper.toUserFriendlyMessage(
+                    e,
+                    "خطا در بررسی وضعیت نشست"
+                )
                 AppLogger.logWarn(
                     component = "AuthRepository",
                     operation = "ValidateSessionNetworkFailure",
                     flowId = flowId,
-                    errorCategory = "SESSION_RESTORE_NETWORK_ERROR",
-                    message = "Network/SSL error validating session (${e.javaClass.simpleName}); preserving cookies",
+                    errorCategory = if (isSsl) "SESSION_RESTORE_SSL_ERROR" else "SESSION_RESTORE_NETWORK_ERROR",
+                    message = "Network/SSL error validating session (${e.javaClass.simpleName}, isSsl=$isSsl); preserving cookies",
                     throwable = e
                 )
-                SessionValidationOutcome.NetworkOrServerError(message = msg)
+                SessionValidationOutcome.NetworkOrServerError(message = msg, isSslError = isSsl)
             }
         }
     }

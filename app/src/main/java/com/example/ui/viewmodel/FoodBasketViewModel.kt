@@ -637,7 +637,12 @@ class FoodBasketViewModel(
             }
             else -> {
                 _uiState.update {
-                    it.copy(errorMessage = err.message ?: defaultMsg)
+                    it.copy(
+                        errorMessage = com.example.data.network.NetworkErrorMapper.toUserFriendlyMessage(
+                            err,
+                            defaultMsg
+                        )
+                    )
                 }
             }
         }

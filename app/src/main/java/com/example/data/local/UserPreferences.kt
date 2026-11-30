@@ -208,6 +208,37 @@ class UserPreferences @VisibleForTesting internal constructor(
             AppLogger.logInfo("UserPreferences", "LocalStudentOnlyChanged", "Local student lunch-only mode set to $value")
         }
 
+    var persistInsecureSsl: Boolean
+        get() = uiPrefs.getBoolean(KEY_PERSIST_INSECURE_SSL, false)
+        set(value) {
+            val editor = uiPrefs.edit().putBoolean(KEY_PERSIST_INSECURE_SSL, value)
+            if (!value) {
+                editor.putBoolean(KEY_SAVED_INSECURE_SSL_ENABLED, false)
+            }
+            editor.apply()
+            AppLogger.logInfo("UserPreferences", "PersistInsecureSslChanged", "Persist insecure SSL across restarts set to $value")
+        }
+
+    var savedInsecureSslEnabled: Boolean
+        get() = persistInsecureSsl && uiPrefs.getBoolean(KEY_SAVED_INSECURE_SSL_ENABLED, false)
+        set(value) {
+            val stored = if (persistInsecureSsl) value else false
+            uiPrefs.edit().putBoolean(KEY_SAVED_INSECURE_SSL_ENABLED, stored).apply()
+            AppLogger.logInfo("UserPreferences", "SavedInsecureSslChanged", "Saved insecure SSL enabled=$stored (persist=$persistInsecureSsl)")
+        }
+
+    fun shouldEnableInsecureSslOnStartup(): Boolean = persistInsecureSsl && savedInsecureSslEnabled
+
+    fun updateCompatibilityModeFromUser(enabled: Boolean) {
+        com.example.data.network.CullinanHttpClient.setCompatibilityMode(enabled)
+        savedInsecureSslEnabled = if (persistInsecureSsl) enabled else false
+    }
+
+    fun setPersistInsecureSslAndSync(persist: Boolean, currentlyActive: Boolean) {
+        persistInsecureSsl = persist
+        savedInsecureSslEnabled = if (persist) currentlyActive else false
+    }
+
     fun hasSavedCredentials(): Boolean {
         val enc = securePrefs ?: return false
         val rem = enc.getBoolean(KEY_REMEMBER_ME, false)
@@ -248,6 +279,8 @@ class UserPreferences @VisibleForTesting internal constructor(
         internal const val KEY_DEV_MODE = "dev_mode_unlocked"
         internal const val KEY_AUTO_CAPTCHA_ENABLED = "auto_captcha_enabled"
         internal const val KEY_LOCAL_STUDENT_ONLY = "local_student_only"
+        internal const val KEY_PERSIST_INSECURE_SSL = "persist_insecure_ssl"
+        internal const val KEY_SAVED_INSECURE_SSL_ENABLED = "saved_insecure_ssl_enabled"
         internal const val KEY_MIGRATION_VERSION = "crypto_migration_version"
         internal const val CURRENT_MIGRATION_VERSION = 2
     }

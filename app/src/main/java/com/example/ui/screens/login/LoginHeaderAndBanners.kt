@@ -173,11 +173,71 @@ internal fun ServerConnectionBadge(isCompatibilityModeActive: Boolean) {
                     .background(statusColor)
             )
             Text(
-                text = if (isCompatibilityModeActive) "حالت سازگاری SSL" else "اتصال امن",
+                text = if (isCompatibilityModeActive) "اتصال غیرامن SSL" else "اتصال امن",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = statusColor
             )
+        }
+    }
+}
+
+@Composable
+internal fun InsecureSslActiveWarningBanner(
+    visible: Boolean,
+    onOpenSettings: (() -> Unit)? = null
+) {
+    AnimatedVisibility(visible = visible) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("insecure_ssl_active_banner"),
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0)),
+            border = BorderStroke(1.dp, Color(0xFFE65100).copy(alpha = 0.35f))
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = "هشدار اتصال غیرامن SSL",
+                        tint = Color(0xFFE65100),
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "اتصال غیرامن SSL به‌صورت دستی فعال است. در این حالت گواهی امنیتی سرور بررسی نمی‌شود؛ استفاده در شبکه‌های عمومی توصیه نمی‌شود.",
+                        color = Color(0xFFE65100),
+                        fontSize = 11.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (onOpenSettings != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("insecure_ssl_banner_settings_button")
+                        ) {
+                            Text(
+                                text = "مدیریت در تنظیمات",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFE65100)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -294,42 +354,82 @@ internal fun BiometricUnavailableLockedBanner(
 @Composable
 internal fun LoginErrorBanner(
     errorMessage: String?,
-    onRetryConnection: () -> Unit
+    onRetryConnection: () -> Unit,
+    isSslError: Boolean = false,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     AnimatedVisibility(visible = errorMessage != null) {
         Card(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 14.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite },
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("login_error_banner"),
             shape = RoundedCornerShape(12.dp),
             colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEBEE))
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.Top) {
                     Icon(
-                        imageVector = Icons.Default.Info,
+                        imageVector = if (isSslError) Icons.Default.Warning else Icons.Default.Info,
                         contentDescription = "اعلان خطا",
                         tint = Color(0xFFC62828),
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = errorMessage ?: "",
-                        color = Color(0xFFC62828),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        if (isSslError) {
+                            Text(
+                                text = "خطای گواهی امنیتی (SSL)",
+                                color = Color(0xFFC62828),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                        }
+                        Text(
+                            text = errorMessage ?: "",
+                            color = Color(0xFFC62828),
+                            fontSize = 12.sp,
+                            lineHeight = 19.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (isSslError && onOpenSettings != null) {
+                        OutlinedButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("login_ssl_settings_button"),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFFC62828).copy(alpha = 0.5f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC62828))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "تنظیمات اتصال",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                     TextButton(
                         onClick = onRetryConnection,
-                        modifier = Modifier.minimumInteractiveComponentSize()
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("login_retry_button")
                     ) {
                         Text(
                             text = "تلاش مجدد",

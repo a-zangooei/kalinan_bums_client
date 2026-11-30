@@ -90,6 +90,7 @@ fun SettingsScreen(
     var isBiometricEnabled by remember { mutableStateOf(userPrefs.isBiometricLockEnabled) }
     var isAutoCaptchaEnabled by remember { mutableStateOf(userPrefs.isAutoCaptchaEnabled) }
     var isLocalStudentOnly by remember { mutableStateOf(userPrefs.isLocalStudentOnly) }
+    var isPersistInsecureSsl by remember { mutableStateOf(userPrefs.persistInsecureSsl) }
     var canUseBiometric by remember { mutableStateOf(BiometricHelper.canAuthenticate(context)) }
     var tapCounter by remember { mutableIntStateOf(0) }
     var showLogsDialog by remember { mutableStateOf(false) }
@@ -120,6 +121,7 @@ fun SettingsScreen(
                 isBiometricEnabled = userPrefs.isBiometricLockEnabled
                 isAutoCaptchaEnabled = userPrefs.isAutoCaptchaEnabled
                 isLocalStudentOnly = userPrefs.isLocalStudentOnly
+                isPersistInsecureSsl = userPrefs.persistInsecureSsl
                 canUseBiometric = BiometricHelper.canAuthenticate(context)
                 OcrModuleController.refreshStatus(context)
             }
@@ -203,8 +205,30 @@ fun SettingsScreen(
             Toast.makeText(context, "اطلاعات ورود ذخیره‌شده پاک‌سازی و قفل بیومتریک غیرفعال شد.", Toast.LENGTH_LONG).show()
         },
         onToggleCompatibilityMode = { enable ->
-            CullinanHttpClient.setCompatibilityMode(enable)
-            AppLogger.logAction("SSL Compatibility Mode toggled: $enable")
+            userPrefs.updateCompatibilityModeFromUser(enable)
+            AppLogger.logAction("SSL Compatibility Mode manually toggled: $enable (persist=$isPersistInsecureSsl)")
+            val msg = if (enable) {
+                if (isPersistInsecureSsl) {
+                    "اتصال غیرامن SSL به‌صورت دائمی فعال شد."
+                } else {
+                    "اتصال غیرامن SSL به‌صورت موقت برای این نشست فعال شد."
+                }
+            } else {
+                "اتصال امن استاندارد گواهی SSL دوباره فعال شد."
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        },
+        isInsecureSslPersisted = isPersistInsecureSsl,
+        onTogglePersistInsecureSsl = { persist ->
+            userPrefs.setPersistInsecureSslAndSync(persist, isCompatibilityModeActive)
+            isPersistInsecureSsl = persist
+            AppLogger.logAction("Persist insecure SSL toggled: $persist (active=$isCompatibilityModeActive)")
+            val msg = if (persist) {
+                "نگهداری دائمی وضعیت اتصال غیرامن فعال شد."
+            } else {
+                "حالت موقت فعال شد؛ با بستن برنامه اتصال غیرامن خاموش می‌شود."
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         },
         onOpenLogs = { showLogsDialog = true },
         onExportZip = { showSharePreviewDialog = true },
@@ -318,7 +342,9 @@ internal fun SettingsScreenContent(
     isCaptchaLabArchivingActive: Boolean = false,
     captchaLabArchivedCount: Int = 0,
     isLocalStudentOnly: Boolean = false,
-    onToggleLocalStudentOnly: (Boolean) -> Unit = {}
+    onToggleLocalStudentOnly: (Boolean) -> Unit = {},
+    isInsecureSslPersisted: Boolean = false,
+    onTogglePersistInsecureSsl: (Boolean) -> Unit = {}
 ) {
     PersianRtlLayout {
         Scaffold(
@@ -396,7 +422,9 @@ internal fun SettingsScreenContent(
                 NetworkStatusSection(
                     baseUrl = baseUrl,
                     isCompatibilityModeActive = isCompatibilityModeActive,
-                    onToggleCompatibilityMode = onToggleCompatibilityMode
+                    onToggleCompatibilityMode = onToggleCompatibilityMode,
+                    isInsecureSslPersisted = isInsecureSslPersisted,
+                    onTogglePersistInsecureSsl = onTogglePersistInsecureSsl
                 )
 
                 Spacer(modifier = Modifier.height(20.dp))

@@ -47,6 +47,7 @@ import com.example.data.security.BiometricHelper
 import com.example.ui.components.PersianRtlLayout
 import com.example.ui.screens.login.BiometricUnavailableLockedBanner
 import com.example.ui.screens.login.EncryptionUnavailableBanner
+import com.example.ui.screens.login.InsecureSslActiveWarningBanner
 import com.example.ui.screens.login.LoginBrandingHeader
 import com.example.ui.screens.login.LoginCredentialsCard
 import com.example.ui.screens.login.LoginErrorBanner
@@ -77,6 +78,7 @@ fun LoginScreen(
     val isCaptchaAutoFilled by viewModel.isCaptchaAutoFilled.collectAsStateWithLifecycle()
     val captchaSoftMessage by viewModel.captchaSoftMessage.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
+    val isSslError by viewModel.isSslError.collectAsStateWithLifecycle()
     val isCompatibilityModeActive by viewModel.isCompatibilityModeActive.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -146,7 +148,8 @@ fun LoginScreen(
         modifier = modifier,
         isSolvingCaptcha = isSolvingCaptcha,
         isCaptchaAutoFilled = isCaptchaAutoFilled,
-        captchaSoftMessage = captchaSoftMessage
+        captchaSoftMessage = captchaSoftMessage,
+        isSslError = isSslError
     )
 }
 
@@ -182,7 +185,8 @@ internal fun LoginScreenContent(
     modifier: Modifier = Modifier,
     isSolvingCaptcha: Boolean = false,
     isCaptchaAutoFilled: Boolean = false,
-    captchaSoftMessage: String? = null
+    captchaSoftMessage: String? = null,
+    isSslError: Boolean = false
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val backgroundColor = colorScheme.background
@@ -242,6 +246,11 @@ internal fun LoginScreenContent(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
+                        InsecureSslActiveWarningBanner(
+                            visible = isCompatibilityModeActive,
+                            onOpenSettings = onOpenSettings
+                        )
+
                         EncryptionUnavailableBanner(visible = !isEncryptionAvailable)
 
                         BiometricUnavailableLockedBanner(
@@ -252,7 +261,9 @@ internal fun LoginScreenContent(
 
                         LoginErrorBanner(
                             errorMessage = errorMessage,
-                            onRetryConnection = onRetryConnection
+                            onRetryConnection = onRetryConnection,
+                            isSslError = isSslError,
+                            onOpenSettings = onOpenSettings
                         )
 
                         LoginCredentialsCard(

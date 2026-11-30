@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -68,6 +70,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.security.BiometricHelper
 import com.example.ui.components.PersianRtlLayout
+import com.example.ui.screens.login.InsecureSslActiveWarningBanner
 import com.example.ui.screens.login.LoginBrandingHeader
 import com.example.ui.screens.login.ServerConnectionBadge
 import com.example.ui.theme.TealPrimary
@@ -198,7 +201,14 @@ internal fun SessionRestoreScreenContent(
 
                         ServerConnectionBadge(isCompatibilityModeActive = isCompatibilityModeActive)
 
-                        Spacer(modifier = Modifier.height(22.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        InsecureSslActiveWarningBanner(
+                            visible = isCompatibilityModeActive,
+                            onOpenSettings = onOpenSettings
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         when (restoreState) {
                             is SessionRestoreState.Checking,
@@ -217,7 +227,9 @@ internal fun SessionRestoreScreenContent(
                             is SessionRestoreState.NetworkError -> {
                                 SessionNetworkErrorCard(
                                     message = restoreState.message,
+                                    isSslError = restoreState.isSslError,
                                     onRetryRestore = onRetryRestore,
+                                    onOpenSettings = onOpenSettings,
                                     onAbandonAndGoToLogin = onAbandonAndGoToLogin
                                 )
                             }
@@ -441,7 +453,9 @@ private fun BiometricSessionGateCard(
 @Composable
 private fun SessionNetworkErrorCard(
     message: String,
+    isSslError: Boolean = false,
     onRetryRestore: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null,
     onAbandonAndGoToLogin: () -> Unit
 ) {
     Card(
@@ -463,13 +477,13 @@ private fun SessionNetworkErrorCard(
             Surface(
                 modifier = Modifier.size(52.dp),
                 shape = CircleShape,
-                color = Color(0xFFFFEBEE)
+                color = if (isSslError) Color(0xFFFFF3E0) else Color(0xFFFFEBEE)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Default.CloudOff,
-                        contentDescription = "خطای اتصال",
-                        tint = Color(0xFFC62828),
+                        imageVector = if (isSslError) Icons.Default.Warning else Icons.Default.CloudOff,
+                        contentDescription = if (isSslError) "خطای گواهی امنیتی" else "خطای اتصال",
+                        tint = if (isSslError) Color(0xFFE65100) else Color(0xFFC62828),
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -478,7 +492,7 @@ private fun SessionNetworkErrorCard(
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "خطا در بررسی اعتبار نشست",
+                text = if (isSslError) "خطای گواهی امنیتی (SSL)" else "خطا در بررسی اعتبار نشست",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -503,7 +517,11 @@ private fun SessionNetworkErrorCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "اطلاعات نشست شما روی دستگاه حفظ شده است. پس از برقراری اینترنت می‌توانید دوباره تلاش کنید.",
+                    text = if (isSslError) {
+                        "اطلاعات نشست شما روی دستگاه حفظ شده است. می‌توانید وضعیت اتصال را از تنظیمات بررسی کرده یا با اینترنت مطمئن‌تر دوباره تلاش کنید."
+                    } else {
+                        "اطلاعات نشست شما روی دستگاه حفظ شده است. پس از برقراری اینترنت می‌توانید دوباره تلاش کنید."
+                    },
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -513,6 +531,32 @@ private fun SessionNetworkErrorCard(
             }
 
             Spacer(modifier = Modifier.height(18.dp))
+
+            if (isSslError && onOpenSettings != null) {
+                OutlinedButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("restore_ssl_settings_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color(0xFFE65100).copy(alpha = 0.6f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFE65100))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "رفتن به تنظیمات اتصال",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
 
             Button(
                 onClick = onRetryRestore,

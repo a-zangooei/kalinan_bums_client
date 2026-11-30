@@ -140,7 +140,10 @@ class MenuViewModel(
                     }
                     else -> {
                         _surveyBlockInfo.value = null
-                        val msg = error.message ?: "خطا در دریافت جدول برنامه غذایی از سرور دانشگاه"
+                        val msg = com.example.data.network.NetworkErrorMapper.toUserFriendlyMessage(
+                            error,
+                            "خطا در دریافت جدول برنامه غذایی از سرور دانشگاه"
+                        )
                         _errorMessage.value = msg
                         AppLogger.logError("MenuViewModel", "LoadInitialMenu failed: $msg", error, operation = "LoadInitialMenuFailure", errorCategory = "MENU_LOAD_ERROR")
                     }
@@ -198,7 +201,10 @@ class MenuViewModel(
                 } else if (error is UnreadMessagesException) {
                     _hasUnreadMessagesBlocked.value = true
                 }
-                val msg = error.message ?: "خطا در جابه‌جایی هفته"
+                val msg = com.example.data.network.NetworkErrorMapper.toUserFriendlyMessage(
+                    error,
+                    "خطا در جابه‌جایی هفته"
+                )
                 _errorMessage.value = msg
                 AppLogger.logError("MenuViewModel", "NavigateWeek failed: $msg", error, operation = "NavigateWeekFailure", errorCategory = "WEEK_NAV_ERROR")
             }
@@ -244,7 +250,10 @@ class MenuViewModel(
                     AppLogger.logInfo("MenuViewModel", "ReserveMealSuccess", "Reserved ${mealType.name} day=$dayIndex: ${res.message}")
                 }
             }.onFailure { error ->
-                val msg = error.message ?: "خطا در ارسال درخواست رزرو ${mealType.titlePersian}"
+                val msg = com.example.data.network.NetworkErrorMapper.toUserFriendlyMessage(
+                    error,
+                    "خطا در ارسال درخواست رزرو ${mealType.titlePersian}"
+                )
                 _errorMessage.value = msg
                 _userFeedback.value = Pair(msg, false)
                 AppLogger.logError("MenuViewModel", "ReserveMeal exception: $msg", error, operation = "ReserveMealError", errorCategory = "RESERVE_ERROR")
@@ -290,7 +299,10 @@ class MenuViewModel(
                     AppLogger.logInfo("MenuViewModel", "CancelMealSuccess", "Cancelled ${mealType.name} day=$dayIndex: ${res.message}")
                 }
             }.onFailure { error ->
-                val msg = error.message ?: "خطا در ارسال درخواست لغو رزرو ${mealType.titlePersian}"
+                val msg = com.example.data.network.NetworkErrorMapper.toUserFriendlyMessage(
+                    error,
+                    "خطا در ارسال درخواست لغو رزرو ${mealType.titlePersian}"
+                )
                 _errorMessage.value = msg
                 _userFeedback.value = Pair(msg, false)
                 AppLogger.logError("MenuViewModel", "CancelMeal exception: $msg", error, operation = "CancelMealError", errorCategory = "CANCEL_ERROR")

@@ -319,29 +319,12 @@ object CullinanHttpClient {
     }
 
     fun executeCall(request: Request): Response {
-        if (_isCompatibilityModeActive.value) {
-            return fallbackClient.newCall(request).execute()
-        }
-
+        val activeClient = if (_isCompatibilityModeActive.value) fallbackClient else standardClient
         return try {
-            standardClient.newCall(request).execute()
+            activeClient.newCall(request).execute()
         } catch (e: IOException) {
-            if (isSslHandshakeException(e)) {
-                Log.w(TAG, "SSL failure on standard client. Activating compatibility mode...", e)
-                val logCtx = request.tag(LogContext::class.java)
-                AppLogger.logWarn(
-                    component = "CullinanHttpClient",
-                    operation = "SslFallbackActivated",
-                    message = "TLS handshake failed on standard client for ${request.url}; switching to unverified compatibility SSL fallback",
-                    throwable = e,
-                    flowId = logCtx?.flowId,
-                    errorCategory = "TLS_FALLBACK"
-                )
-                _isCompatibilityModeActive.value = true
-                fallbackClient.newCall(request).execute()
-            } else {
-                throw e
-            }
+            logBlockedSslHandshakeIfNeeded(e, request, "SslHandshakeFailedBlocked")
+            throw e
         }
     }
 
@@ -367,26 +350,8 @@ object CullinanHttpClient {
         return try {
             noRedirectClient.newCall(request).execute()
         } catch (e: IOException) {
-            if (isSslHandshakeException(e) && !_isCompatibilityModeActive.value) {
-                Log.w(TAG, "SSL failure on standard client (no-redirect). Activating fallback...", e)
-                val logCtx = request.tag(LogContext::class.java)
-                AppLogger.logWarn(
-                    component = "CullinanHttpClient",
-                    operation = "SslFallbackActivatedNoRedirect",
-                    message = "TLS handshake failed on no-redirect client for ${request.url}; switching to unverified compatibility SSL fallback",
-                    throwable = e,
-                    flowId = logCtx?.flowId,
-                    errorCategory = "TLS_FALLBACK"
-                )
-                _isCompatibilityModeActive.value = true
-                val fallbackNoRedirect = fallbackClient.newBuilder()
-                    .followRedirects(false)
-                    .followSslRedirects(false)
-                    .build()
-                fallbackNoRedirect.newCall(request).execute()
-            } else {
-                throw e
-            }
+            logBlockedSslHandshakeIfNeeded(e, request, "SslHandshakeFailedBlockedNoRedirect")
+            throw e
         }
     }
 
@@ -399,25 +364,23 @@ object CullinanHttpClient {
         return try {
             noRetryClient.newCall(request).execute()
         } catch (e: IOException) {
-            if (isSslHandshakeException(e) && !_isCompatibilityModeActive.value) {
-                Log.w(TAG, "SSL failure on standard client (no-retry). Activating fallback...", e)
-                val logCtx = request.tag(LogContext::class.java)
-                AppLogger.logWarn(
-                    component = "CullinanHttpClient",
-                    operation = "SslFallbackActivatedNoRetry",
-                    message = "TLS handshake failed on no-retry client for ${request.url}; switching to unverified compatibility SSL fallback",
-                    throwable = e,
-                    flowId = logCtx?.flowId,
-                    errorCategory = "TLS_FALLBACK"
-                )
-                _isCompatibilityModeActive.value = true
-                val fallbackNoRetry = fallbackClient.newBuilder()
-                    .retryOnConnectionFailure(false)
-                    .build()
-                fallbackNoRetry.newCall(request).execute()
-            } else {
-                throw e
-            }
+            logBlockedSslHandshakeIfNeeded(e, request, "SslHandshakeFailedBlockedNoRetry")
+            throw e
+        }
+    }
+
+    private fun logBlockedSslHandshakeIfNeeded(e: IOException, request: Request, operation: String) {
+        if (!_isCompatibilityModeActive.value && isSslHandshakeException(e)) {
+            Log.w(TAG, "TLS handshake failed on standard client; insecure compatibility mode stays OFF", e)
+            val logCtx = request.tag(LogContext::class.java)
+            AppLogger.logWarn(
+                component = "CullinanHttpClient",
+                operation = operation,
+                message = "TLS verification failed on standard client for ${request.url}; insecure SSL compatibility mode remains OFF (manual user confirmation required)",
+                throwable = e,
+                flowId = logCtx?.flowId,
+                errorCategory = "TLS_HANDSHAKE_FAILED"
+            )
         }
     }
 
@@ -516,16 +479,6 @@ object CullinanHttpClient {
         return "NETWORK_ERROR"
     }
 
-    private fun isSslHandshakeException(e: Throwable): Boolean {
-        var current: Throwable? = e
-        while (current != null) {
-            if (current is SSLException) return true
-            val msg = current.message?.lowercase() ?: ""
-            if (msg.contains("trust anchor") || msg.contains("sslhandshake") || msg.contains("certpathvalidator")) {
-                return true
-            }
-            current = current.cause
-        }
-        return false
-    }
+    fun isSslHandshakeException(e: Throwable): Boolean =
+        NetworkErrorMapper.isSslHandshakeFailure(e)
 }

@@ -81,7 +81,10 @@ class MessagesViewModel(
                     "Loaded ${state.messages.size} messages (unread=${state.unreadCount}, unlocked=${state.isReservationUnlocked}, hasNext=${state.hasNextPage})"
                 )
             }.onFailure { error ->
-                val msg = error.message ?: "خطا در دریافت پیام‌ها از سرور"
+                val msg = com.example.data.network.NetworkErrorMapper.toUserFriendlyMessage(
+                    error,
+                    "خطا در دریافت پیام‌ها از سرور"
+                )
                 _pageState.value = _pageState.value.copy(
                     isLoading = false,
                     errorMessage = msg
@@ -112,7 +115,10 @@ class MessagesViewModel(
                 result.onSuccess { updatedState ->
                     _pageState.value = updatedState
                 }.onFailure { error ->
-                    val msg = error.message ?: "خطا در دریافت صفحه بعدی پیام‌ها"
+                    val msg = com.example.data.network.NetworkErrorMapper.toUserFriendlyMessage(
+                        error,
+                        "خطا در دریافت صفحه بعدی پیام‌ها"
+                    )
                     _pageState.value = _pageState.value.copy(
                         isLoadingMore = false,
                         errorMessage = msg
@@ -229,8 +235,12 @@ class MessagesViewModel(
             }.onFailure { err ->
                 _isReadingSerialized.value = false
                 _readingProgress.value = null
+                val friendly = com.example.data.network.NetworkErrorMapper.toUserFriendlyMessage(
+                    err,
+                    "خطای شبکه"
+                )
                 _pageState.value = _pageState.value.copy(
-                    errorMessage = "خطا در فرآیند ثبت خوانده‌شدن پیام‌ها: ${err.message}"
+                    errorMessage = "خطا در فرآیند ثبت خوانده‌شدن پیام‌ها: $friendly"
                 )
                 AppLogger.logError("MessagesViewModel", "MarkAllUnread failed: ${err.message}", err, operation = "MarkAllUnreadError", errorCategory = "MESSAGES_SERIAL_ERROR")
             }

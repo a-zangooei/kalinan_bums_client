@@ -108,7 +108,12 @@ class ProfileRepository(
                     operation = "FetchProfileException",
                     errorCategory = "PROFILE_NETWORK_ERROR"
                 )
-                ProfileFetchOutcome.Failure("خطا در برقراری ارتباط با سرور برای دریافت پروفایل کاربری")
+                ProfileFetchOutcome.Failure(
+                    com.example.data.network.NetworkErrorMapper.toUserFriendlyMessage(
+                        e,
+                        "خطا در برقراری ارتباط با سرور برای دریافت پروفایل کاربری"
+                    )
+                )
             }
         }
     }

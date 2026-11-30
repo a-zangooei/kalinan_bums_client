@@ -39,7 +39,7 @@ sealed interface SessionRestoreState {
         val errorMessage: String? = null
     ) : SessionRestoreState
     data class Restored(val session: UserSession) : SessionRestoreState
-    data class NetworkError(val message: String) : SessionRestoreState
+    data class NetworkError(val message: String, val isSslError: Boolean = false) : SessionRestoreState
     data class RequiresLogin(val noticeMessage: String? = null) : SessionRestoreState
 }
 
@@ -131,6 +131,9 @@ class AuthViewModel(
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
+    private val _isSslError = MutableStateFlow(false)
+    val isSslError: StateFlow<Boolean> = _isSslError.asStateFlow()
+
     val isCompatibilityModeActive: StateFlow<Boolean> = CullinanHttpClient.isCompatibilityModeActive
 
     private val _sessionRestoreState = MutableStateFlow<SessionRestoreState>(
@@ -171,7 +174,7 @@ class AuthViewModel(
     fun toggleCompatibilityMode() {
         val current = CullinanHttpClient.isCompatibilityModeActive.value
         val next = !current
-        CullinanHttpClient.setCompatibilityMode(next)
+        userPrefs.updateCompatibilityModeFromUser(next)
         AppLogger.logAction("Login SSL Compatibility toggled", "enabled=$next")
         when (_sessionRestoreState.value) {
             is SessionRestoreState.RequiresLogin -> loadLoginPage()
@@ -241,11 +244,14 @@ class AuthViewModel(
                 }
                 is SessionValidationOutcome.NetworkOrServerError -> {
                     // Keep persisted cookies intact for Retry
-                    _sessionRestoreState.value = SessionRestoreState.NetworkError(outcome.message)
+                    _sessionRestoreState.value = SessionRestoreState.NetworkError(
+                        message = outcome.message,
+                        isSslError = outcome.isSslError
+                    )
                     AppLogger.logWarn(
                         component = "AuthViewModel",
                         operation = "SessionRestoreNetworkError",
-                        message = "Temporary network/server failure during session validation; offering retry"
+                        message = "Temporary network/server failure during session validation (isSsl=${outcome.isSslError}); offering retry"
                     )
                 }
             }
@@ -533,6 +539,7 @@ class AuthViewModel(
         suppressAutoFillAfterLogout = false
         _canQuickFillSavedCredentials.value = false
         _errorMessage.value = null
+        _isSslError.value = false
     }
 
     fun togglePasswordVisibility() {
@@ -548,6 +555,7 @@ class AuthViewModel(
         suppressAutoFillAfterLogout = false
         _canQuickFillSavedCredentials.value = false
         _errorMessage.value = null
+        _isSslError.value = false
     }
 
     fun onPasswordChange(newVal: String) {
@@ -555,6 +563,7 @@ class AuthViewModel(
         suppressAutoFillAfterLogout = false
         _canQuickFillSavedCredentials.value = false
         _errorMessage.value = null
+        _isSslError.value = false
     }
 
     fun onCaptchaChange(newVal: String) {
@@ -569,6 +578,7 @@ class AuthViewModel(
         _isCaptchaAutoFilled.value = false
         _captchaSoftMessage.value = null
         _errorMessage.value = null
+        _isSslError.value = false
     }
 
     fun toggleRememberMe() {
@@ -605,12 +615,14 @@ class AuthViewModel(
         loadPageJob = viewModelScope.launch {
             _isLoading.value = true
             _errorMessage.value = preserveNoticeMessage
+            _isSslError.value = false
             val result = authRepository.fetchLoginPage()
             result.onSuccess { state ->
                 _pageState.value = state
                 _captchaInput.value = ""
                 _isCaptchaAutoFilled.value = false
                 _captchaSoftMessage.value = null
+                _isSslError.value = false
                 val imageBytes = state.captchaBytes
                 if (imageBytes != null && imageBytes.isNotEmpty()) {
                     captchaImageVersion++
@@ -622,9 +634,14 @@ class AuthViewModel(
                     "Login page ready (hasCaptcha=${state.captchaBytes != null}, pemLen=${state.publicKeyPem.length})"
                 )
             }.onFailure { error ->
-                val msg = error.message ?: "خطا در برقراری ارتباط با سرور سامانه تغذیه"
+                val isSsl = com.example.data.network.NetworkErrorMapper.isSslHandshakeFailure(error)
+                val msg = com.example.data.network.NetworkErrorMapper.toUserFriendlyMessage(
+                    error,
+                    "خطا در برقراری ارتباط با سرور سامانه تغذیه"
+                )
+                _isSslError.value = isSsl
                 _errorMessage.value = msg
-                AppLogger.logError("AuthViewModel", "LoadLoginPage failed: $msg", error, operation = "LoadLoginPageFailure", errorCategory = "LOGIN_PAGE_FETCH_ERROR")
+                AppLogger.logError("AuthViewModel", "LoadLoginPage failed: $msg", error, operation = "LoadLoginPageFailure", errorCategory = if (isSsl) "LOGIN_PAGE_SSL_ERROR" else "LOGIN_PAGE_FETCH_ERROR")
             }
             _isLoading.value = false
         }
@@ -644,19 +661,25 @@ class AuthViewModel(
                     _captchaInput.value = ""
                     _isCaptchaAutoFilled.value = false
                     _captchaSoftMessage.value = null
+                    _isSslError.value = false
                     captchaImageVersion++
                     AppLogger.logDebug("AuthViewModel", "RefreshCaptchaSuccess", "Captcha refreshed (${bytes.size} bytes)")
                     if (bytes.isNotEmpty()) {
                         maybeSolveCaptcha(bytes, captchaImageVersion)
                     }
                 }.onFailure { error ->
-                    _errorMessage.value = error.message
+                    val isSsl = com.example.data.network.NetworkErrorMapper.isSslHandshakeFailure(error)
+                    _isSslError.value = isSsl
+                    _errorMessage.value = com.example.data.network.NetworkErrorMapper.toUserFriendlyMessage(
+                        error,
+                        "دریافت تصویر کد امنیتی از سرور ناموفق بود"
+                    )
                     AppLogger.logWarn(
                         component = "AuthViewModel",
                         operation = "RefreshCaptchaFailed",
                         message = "Captcha refresh failed: ${error.message}",
                         throwable = error,
-                        errorCategory = "CAPTCHA_REFRESH_FAILED"
+                        errorCategory = if (isSsl) "CAPTCHA_SSL_FAILED" else "CAPTCHA_REFRESH_FAILED"
                     )
                 }
             } finally {
@@ -691,6 +714,7 @@ class AuthViewModel(
         viewModelScope.launch {
             _isLoading.value = true
             _errorMessage.value = null
+            _isSslError.value = false
 
             val result = authRepository.login(
                 usernamePlain = user,
@@ -728,6 +752,7 @@ class AuthViewModel(
                 _requiresBiometricUnlock.value = false
                 _biometricUnavailableWhileLocked.value = false
                 _canQuickFillSavedCredentials.value = false
+                _isSslError.value = false
                 _sessionRestoreState.value = SessionRestoreState.Restored(session)
                 AppLogger.logInfo("AuthViewModel", "LoginSuccess", "Login succeeded (hasUnreadMessages=${session.hasUnreadMessages})")
                 onSuccess(session)
@@ -735,17 +760,24 @@ class AuthViewModel(
                 if (!_rememberMe.value || !userPrefs.isEncryptionAvailable) {
                     userPrefs.clearCredentials()
                 }
-                val msg = error.message ?: "ورود به سامانه با خطا مواجه شد"
+                val isSsl = com.example.data.network.NetworkErrorMapper.isSslHandshakeFailure(error)
+                val msg = com.example.data.network.NetworkErrorMapper.toUserFriendlyMessage(
+                    error,
+                    "ورود به سامانه با خطا مواجه شد"
+                )
+                _isSslError.value = isSsl
                 _errorMessage.value = msg
                 AppLogger.logWarn(
                     component = "AuthViewModel",
                     operation = "LoginFailure",
-                    message = "Login rejected or failed: $msg; auto-refreshing captcha",
+                    message = "Login rejected or failed: $msg; isSsl=$isSsl",
                     throwable = error,
-                    errorCategory = "LOGIN_FAILED"
+                    errorCategory = if (isSsl) "LOGIN_SSL_FAILED" else "LOGIN_FAILED"
                 )
-                // Refresh captcha on failure as ASP.NET invalidates the previous captcha
-                refreshCaptcha()
+                // Refresh captcha on server rejection as ASP.NET invalidates the previous captcha
+                if (!isSsl) {
+                    refreshCaptcha()
+                }
             }
 
             _isLoading.value = false
@@ -763,6 +795,7 @@ class AuthViewModel(
         captchaImageVersion++
         _captchaInput.value = ""
         _errorMessage.value = expiredNotice
+        _isSslError.value = false
         // Always clear transient in-memory credentials and password visibility on logout
         _username.value = ""
         _password.value = ""
@@ -794,6 +827,7 @@ class AuthViewModel(
 
     fun clearError() {
         _errorMessage.value = null
+        _isSslError.value = false
     }
 
     private fun syncAutoCaptchaPreferenceState() {

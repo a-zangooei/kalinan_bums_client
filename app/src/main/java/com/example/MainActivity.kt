@@ -85,6 +85,8 @@ class MainActivity : FragmentActivity() {
         AppLogger.installCrashHandler(applicationContext)
         com.example.data.captcha.lab.CaptchaLabController.init(applicationContext)
         CullinanHttpClient.attachSessionPersistence(EncryptedSessionStore.getInstance(applicationContext))
+        val startupPrefs = UserPreferences(applicationContext)
+        CullinanHttpClient.setCompatibilityMode(startupPrefs.shouldEnableInsecureSslOnStartup())
         AppLogger.logAction("Application Started")
 
         enableEdgeToEdge()
@@ -230,21 +232,30 @@ fun KalinanApp(
     val session = activeSession
     if (session == null) {
         if (isPreLoginSettingsOpen) {
-            BackHandler {
+            val closePreLoginSettings: (String) -> Unit = { source ->
                 isPreLoginSettingsOpen = false
                 authViewModel.syncCredentialState(initialLoad = false)
                 authViewModel.refreshBiometricRestoreState()
-                AppLogger.logAction("Pre-login Settings closed via Back")
+                if (CullinanHttpClient.isCompatibilityModeActive.value) {
+                    val currentRestore = authViewModel.sessionRestoreState.value
+                    if (currentRestore is SessionRestoreState.NetworkError && currentRestore.isSslError) {
+                        authViewModel.retrySessionRestore()
+                    } else if (authViewModel.isSslError.value) {
+                        authViewModel.loadLoginPage()
+                    }
+                }
+                AppLogger.logAction("Pre-login Settings closed via $source")
+            }
+
+            BackHandler {
+                closePreLoginSettings("Back")
             }
 
             SettingsScreen(
                 currentThemeMode = currentThemeMode,
                 onThemeChanged = onThemeChanged,
                 onNavigateBack = {
-                    isPreLoginSettingsOpen = false
-                    authViewModel.syncCredentialState(initialLoad = false)
-                    authViewModel.refreshBiometricRestoreState()
-                    AppLogger.logAction("Pre-login Settings closed via Back button")
+                    closePreLoginSettings("Back button")
                 },
                 onCheckForUpdates = { updateViewModel.checkForUpdates(isManual = true) },
                 isCheckingForUpdates = isCheckingUpdates,
