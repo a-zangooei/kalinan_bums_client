@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
@@ -143,11 +145,12 @@ internal fun ReservationBottomSheetContent(
     val selectedFood = foodOptions.find { it.id == selectedFoodId }
     val foodPrice = selectedFood?.priceRials ?: 0L
     val remainingCredit = currentCreditRials - foodPrice
-    val isInsufficientCredit = currentCreditRials > 0 && remainingCredit < 0
+    val isNegativeRemainingCredit = remainingCredit < 0L
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(bottom = 32.dp)
     ) {
@@ -337,7 +340,13 @@ internal fun ReservationBottomSheetContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text("اعتبار فعلی شما:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(ReservationHtmlParser.formatRials(currentCreditRials), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = ReservationHtmlParser.formatCredit(currentCreditRials),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (currentCreditRials < 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.testTag("reservation_current_credit_text")
+                    )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
@@ -345,7 +354,13 @@ internal fun ReservationBottomSheetContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text("مبلغ غذا:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(ReservationHtmlParser.formatRials(foodPrice), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFC62828))
+                    Text(
+                        text = ReservationHtmlParser.formatRials(foodPrice),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (foodPrice <= 0L) Color(0xFF2E7D32) else Color(0xFFC62828),
+                        modifier = Modifier.testTag("reservation_food_price_text")
+                    )
                 }
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 6.dp),
@@ -357,21 +372,31 @@ internal fun ReservationBottomSheetContent(
                 ) {
                     Text("مانده پس از رزرو:", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        text = ReservationHtmlParser.formatRials(remainingCredit),
+                        text = ReservationHtmlParser.formatCredit(remainingCredit),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (remainingCredit >= 0) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error
+                        color = if (remainingCredit >= 0) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("reservation_remaining_credit_text")
                     )
                 }
             }
         }
 
-        if (isInsufficientCredit) {
+        if (isNegativeRemainingCredit) {
             Spacer(modifier = Modifier.height(8.dp))
+            val warningText = when {
+                currentCreditRials < 0L && foodPrice <= 0L ->
+                    "توجه: اعتبار فعلی شما منفی است، اما این غذا رایگان است و مبلغی کسر نمی‌شود؛ ثبت درخواست تابع قوانین سقف بدهی سامانه است."
+                currentCreditRials < 0L ->
+                    "توجه: اعتبار فعلی شما منفی است و با این رزرو بدهی شما افزایش می‌یابد؛ ثبت نهایی فقط در صورت قرار داشتن در سقف بدهی مجاز سامانه انجام می‌شود."
+                else ->
+                    "توجه: مانده اعتبار شما پس از این رزرو منفی می‌شود؛ درخواست ارسال می‌گردد و در صورت مجاز بودن سقف بدهی در سامانه ثبت خواهد شد."
+            }
             Text(
-                text = "توجه: مانده اعتبار شما برای این رزرو کافی نیست، اما درخواست ارسال خواهد شد.",
+                text = warningText,
                 fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.error
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("reservation_negative_credit_warning")
             )
         }
 

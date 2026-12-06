@@ -467,6 +467,14 @@ object ReservationHtmlParser {
     }
 
     fun formatRials(amount: Long): String {
-        return if (amount <= 0) "رایگان / مصوب" else "%,d ریال".format(amount)
+        return if (amount <= 0L) "رایگان" else "%,d ریال".format(amount)
+    }
+
+    fun formatCredit(amount: Long): String {
+        return if (amount < 0L) {
+            "%,d ریال بدهکار".format(-amount)
+        } else {
+            "%,d ریال".format(amount)
+        }
     }
 }

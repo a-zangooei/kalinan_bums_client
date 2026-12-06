@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.MealItem
 import com.example.data.model.MealType
 import com.example.data.model.ReservationStatus
+import com.example.data.parser.ReservationHtmlParser
 import com.example.ui.screens.isMealActionable
 
 private val MealCardShape = RoundedCornerShape(16.dp)
@@ -211,13 +213,29 @@ fun MealCard(
                         Spacer(modifier = Modifier.width(8.dp))
                     }
 
-                    // Price tag
-                    if (meal.priceRials > 0) {
+                    // Price or Free tag
+                    val trimmedFoodName = meal.foodName.trim()
+                    val hasSpecificFoodName = trimmedFoodName.isNotEmpty() &&
+                        trimmedFoodName != "انتخاب غذا" &&
+                        trimmedFoodName != "انتخاب کنید" &&
+                        trimmedFoodName != "غذای رزرو شده" &&
+                        !trimmedFoodName.all { it == '-' || it == 'ـ' }
+
+                    if (meal.priceRials > 0 || hasSpecificFoodName) {
+                        val priceLabel = if (meal.priceRials > 0) {
+                            meal.priceFormatted.ifBlank {
+                                ReservationHtmlParser.formatRials(meal.priceRials)
+                            }
+                        } else {
+                            "رایگان"
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
+                                .semantics(mergeDescendants = true) {}
                                 .background(PriceBg, MealChipShape)
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("meal_price_chip_${meal.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Payments,
@@ -227,7 +245,7 @@ fun MealCard(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = meal.priceFormatted,
+                                text = priceLabel,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = PriceFg
