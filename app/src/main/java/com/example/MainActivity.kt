@@ -59,24 +59,29 @@ import kotlinx.coroutines.launch
 
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.ShoppingBasket
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.example.ui.screens.DailySaleScreen
 import com.example.ui.screens.FoodBasketScreen
 import com.example.ui.screens.MessagesScreen
 import com.example.ui.screens.menu.SurveyWebViewScreen
 import com.example.ui.screens.profile.ProfileModalSheet
+import com.example.ui.viewmodel.DailySaleViewModel
 import com.example.ui.viewmodel.FoodBasketViewModel
 import com.example.ui.viewmodel.MessagesViewModel
 import com.example.ui.viewmodel.ProfileViewModel
 
 private const val TAB_RESERVATION = 0
-private const val TAB_FOOD_BASKET = 1
-private const val TAB_MESSAGES = 2
-private const val TAB_SETTINGS = 3
+private const val TAB_DAILY_SALE = 1
+private const val TAB_FOOD_BASKET = 2
+private const val TAB_MESSAGES = 3
+private const val TAB_SETTINGS = 4
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -150,6 +155,7 @@ fun KalinanApp(
 
     val authViewModel: AuthViewModel = viewModel()
     val menuViewModel: MenuViewModel = viewModel(factory = menuFactory)
+    val dailySaleViewModel: DailySaleViewModel = viewModel()
     val foodBasketViewModel: FoodBasketViewModel = viewModel(factory = foodBasketFactory)
     val messagesViewModel: MessagesViewModel = viewModel()
     val profileViewModel: ProfileViewModel = viewModel()
@@ -161,7 +167,9 @@ fun KalinanApp(
     val weeklyMenuState by menuViewModel.weeklyMenu.collectAsStateWithLifecycle()
     val messagesState by messagesViewModel.pageState.collectAsStateWithLifecycle()
     val menuBlockedByUnread by menuViewModel.hasUnreadMessagesBlocked.collectAsStateWithLifecycle()
+    val isDailySaleTransactionInProgress by dailySaleViewModel.isTransactionInProgress.collectAsStateWithLifecycle()
     val isBasketTransactionInProgress by foodBasketViewModel.isTransactionInProgress.collectAsStateWithLifecycle()
+    val isAnyTransactionInProgress = isDailySaleTransactionInProgress || isBasketTransactionInProgress
     val profileAvatarBytes by profileViewModel.avatarBytes.collectAsStateWithLifecycle()
     val profileState by profileViewModel.profileState.collectAsStateWithLifecycle()
     val isProfileSheetOpen by profileViewModel.isProfileSheetOpen.collectAsStateWithLifecycle()
@@ -206,6 +214,7 @@ fun KalinanApp(
     }
 
     LaunchedEffect(activeSession, selectedBottomTab) {
+        dailySaleViewModel.onTabVisibilityChanged(activeSession != null && selectedBottomTab == TAB_DAILY_SALE)
         if (activeSession != null && selectedBottomTab == TAB_FOOD_BASKET) {
             foodBasketViewModel.ensureUpcomingSuggestionsLoaded()
         }
@@ -315,12 +324,14 @@ fun KalinanApp(
         val purgeAllLocalSessionState: (String) -> Unit = remember(
             authViewModel,
             menuViewModel,
+            dailySaleViewModel,
             foodBasketViewModel,
             messagesViewModel,
             profileViewModel
         ) {
             { reason ->
                 menuViewModel.clearSession()
+                dailySaleViewModel.clearSession()
                 foodBasketViewModel.clearSession()
                 messagesViewModel.clearSession()
                 profileViewModel.clearSession()
@@ -353,6 +364,7 @@ fun KalinanApp(
         val handleLogout: () -> Unit = remember(
             authViewModel,
             menuViewModel,
+            dailySaleViewModel,
             foodBasketViewModel,
             messagesViewModel,
             profileViewModel,
@@ -361,10 +373,12 @@ fun KalinanApp(
             context
         ) {
             {
-                if (foodBasketViewModel.isTransactionInProgress.value) {
+                if (foodBasketViewModel.isTransactionInProgress.value ||
+                    dailySaleViewModel.isTransactionInProgress.value
+                ) {
                     Toast.makeText(
                         context,
-                        "لطفاً تا پایان تراکنش سبد غذایی منتظر بمانید.",
+                        "لطفاً تا پایان تراکنش مالی منتظر بمانید.",
                         Toast.LENGTH_SHORT
                     ).show()
                 } else if (!isLoggingOut) {
@@ -375,6 +389,7 @@ fun KalinanApp(
                     )
                     val currentMenu = menuViewModel.weeklyMenu.value
                     menuViewModel.cancelPendingRequests()
+                    dailySaleViewModel.cancelNonTransactionalRequests()
                     foodBasketViewModel.cancelNonTransactionalRequests()
                     messagesViewModel.cancelPendingRequests()
                     profileViewModel.cancelPendingRequests()
@@ -402,6 +417,12 @@ fun KalinanApp(
             {
                 selectedBottomTab = TAB_RESERVATION
                 AppLogger.logAction("Switched to Reservation tab")
+            }
+        }
+        val onDailySaleTabClick = remember {
+            {
+                selectedBottomTab = TAB_DAILY_SALE
+                AppLogger.logAction("Switched to Daily Sale tab")
             }
         }
         val onFoodBasketTabClick = remember {
@@ -454,9 +475,11 @@ fun KalinanApp(
                             label = {
                                 Text(
                                     text = "رزرو غذا",
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = if (selectedBottomTab == TAB_RESERVATION) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
@@ -465,6 +488,33 @@ fun KalinanApp(
                                 indicatorColor = TealPrimary.copy(alpha = 0.12f)
                             ),
                             modifier = Modifier.testTag("nav_tab_reservation")
+                        )
+
+                        NavigationBarItem(
+                            selected = selectedBottomTab == TAB_DAILY_SALE,
+                            onClick = onDailySaleTabClick,
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.Storefront,
+                                    contentDescription = null
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = "روزفروش",
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selectedBottomTab == TAB_DAILY_SALE) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = TealPrimary,
+                                selectedTextColor = TealPrimary,
+                                indicatorColor = TealPrimary.copy(alpha = 0.12f)
+                            ),
+                            modifier = Modifier.testTag("nav_tab_daily_sale")
                         )
 
                         NavigationBarItem(
@@ -479,9 +529,11 @@ fun KalinanApp(
                             label = {
                                 Text(
                                     text = "سبد غذایی",
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = if (selectedBottomTab == TAB_FOOD_BASKET) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
@@ -517,9 +569,11 @@ fun KalinanApp(
                             label = {
                                 Text(
                                     text = "پیام‌ها",
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = if (selectedBottomTab == TAB_MESSAGES) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
@@ -542,9 +596,11 @@ fun KalinanApp(
                             label = {
                                 Text(
                                     text = "تنظیمات",
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = if (selectedBottomTab == TAB_SETTINGS) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
@@ -577,7 +633,7 @@ fun KalinanApp(
                                     profileViewModel.openProfile(session, menuViewModel.weeklyMenu.value)
                                 },
                                 onLogout = handleLogout,
-                                isLoggingOut = isLoggingOut || isBasketTransactionInProgress,
+                                isLoggingOut = isLoggingOut || isAnyTransactionInProgress,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(paddingValues)
@@ -587,7 +643,7 @@ fun KalinanApp(
                                 userSession = session,
                                 viewModel = menuViewModel,
                                 onLogout = handleLogout,
-                                isLoggingOut = isLoggingOut || isBasketTransactionInProgress,
+                                isLoggingOut = isLoggingOut || isAnyTransactionInProgress,
                                 profileAvatarBytes = profileAvatarBytes,
                                 onOpenProfile = {
                                     profileViewModel.openProfile(session, menuViewModel.weeklyMenu.value)
@@ -595,6 +651,56 @@ fun KalinanApp(
                                 onOpenSurveyWebView = { url ->
                                     AppLogger.logAction("Opening in-app Survey WebView")
                                     activeSurveyUrl = url
+                                },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(paddingValues)
+                            )
+                        }
+                    }
+                    TAB_DAILY_SALE -> {
+                        if (isMandatoryBlocking) {
+                            MessagesScreen(
+                                viewModel = messagesViewModel,
+                                isBlockingMode = true,
+                                onNavigateBack = null,
+                                onUnlockedSuccess = {
+                                    AppLogger.logInfo("Navigation", "MessagesUnlocked", "DailySale unlocked from blocking MessagesScreen")
+                                    activeSession = activeSession?.copy(hasUnreadMessages = false)
+                                    menuViewModel.clearUnreadBlocked()
+                                    menuViewModel.loadInitialMenu()
+                                    dailySaleViewModel.refreshPage()
+                                    selectedBottomTab = TAB_DAILY_SALE
+                                },
+                                avatarBytes = profileAvatarBytes,
+                                onOpenProfile = {
+                                    profileViewModel.openProfile(session, menuViewModel.weeklyMenu.value)
+                                },
+                                onLogout = handleLogout,
+                                isLoggingOut = isLoggingOut || isAnyTransactionInProgress,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(paddingValues)
+                            )
+                        } else {
+                            DailySaleScreen(
+                                viewModel = dailySaleViewModel,
+                                onLogout = handleLogout,
+                                isLoggingOut = isLoggingOut || isBasketTransactionInProgress,
+                                profileAvatarBytes = profileAvatarBytes,
+                                onOpenProfile = {
+                                    profileViewModel.openProfile(session, menuViewModel.weeklyMenu.value)
+                                },
+                                onOpenMessagesTab = {
+                                    selectedBottomTab = TAB_MESSAGES
+                                    messagesViewModel.loadMessages()
+                                },
+                                onOpenSurveyWebView = { url ->
+                                    AppLogger.logAction("Opening in-app Survey WebView from DailySale")
+                                    activeSurveyUrl = url
+                                },
+                                onReloginRequired = {
+                                    purgeAllLocalSessionState("daily_sale_session_expired")
                                 },
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -621,7 +727,7 @@ fun KalinanApp(
                                     profileViewModel.openProfile(session, menuViewModel.weeklyMenu.value)
                                 },
                                 onLogout = handleLogout,
-                                isLoggingOut = isLoggingOut || isBasketTransactionInProgress,
+                                isLoggingOut = isLoggingOut || isAnyTransactionInProgress,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(paddingValues)
@@ -630,7 +736,7 @@ fun KalinanApp(
                             FoodBasketScreen(
                                 viewModel = foodBasketViewModel,
                                 onLogout = handleLogout,
-                                isLoggingOut = isLoggingOut,
+                                isLoggingOut = isLoggingOut || isDailySaleTransactionInProgress,
                                 profileAvatarBytes = profileAvatarBytes,
                                 onOpenProfile = {
                                     profileViewModel.openProfile(session, menuViewModel.weeklyMenu.value)
@@ -719,6 +825,8 @@ fun KalinanApp(
                     messagesViewModel.loadMessages()
                     if (selectedBottomTab == TAB_FOOD_BASKET) {
                         foodBasketViewModel.refreshPage()
+                    } else if (selectedBottomTab == TAB_DAILY_SALE) {
+                        dailySaleViewModel.refreshPage()
                     }
                 },
                 modifier = Modifier.fillMaxSize()

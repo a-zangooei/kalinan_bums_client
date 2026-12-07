@@ -17,6 +17,7 @@ object PageClassifier {
     const val TYPE_SURVEY = "SURVEY"
     const val TYPE_PROFILE = "PROFILE"
     const val TYPE_FOOD_BASKET_SALE = "FOOD_BASKET_SALE"
+    const val TYPE_DAILY_RESERVATION = "DAILY_RESERVATION"
     const val TYPE_ERROR = "ERROR"
     const val TYPE_UNKNOWN = "UNKNOWN"
 
@@ -229,6 +230,22 @@ object PageClassifier {
             if (isFoodBasketUrl) evidence.add("URL_CONTAINS_FOOD_BASKET_SALE")
             return ClassificationResult(
                 pageType = TYPE_FOOD_BASKET_SALE,
+                evidence = evidence
+            )
+        }
+
+        // 9. Check for Daily Sale Reservation Page (Reservation/DailyReservation.aspx)
+        val hasDailySaleForm = doc.select("form#MainForm[action*='DailyReservation']").isNotEmpty()
+        val hasDailySaleGrid = doc.select("#cphMain_grdDailyReservation").isNotEmpty()
+        val hasDailySaleGoToDate = doc.select("#cphMain_imgbtnGoToDate, input[name='ctl00\$cphMain\$imgbtnGoToDate']").isNotEmpty()
+        val isDailySaleUrl = finalUrl?.contains("DailyReservation.aspx", ignoreCase = true) == true
+        if (hasDailySaleGrid || (hasDailySaleGoToDate && (hasDailySaleForm || isDailySaleUrl))) {
+            if (hasDailySaleForm) evidence.add("FORM_ACTION_DAILY_RESERVATION")
+            if (hasDailySaleGrid) evidence.add("HAS_DAILY_RESERVATION_GRID")
+            if (hasDailySaleGoToDate) evidence.add("HAS_DAILY_GO_TO_DATE")
+            if (isDailySaleUrl) evidence.add("URL_CONTAINS_DAILY_RESERVATION")
+            return ClassificationResult(
+                pageType = TYPE_DAILY_RESERVATION,
                 evidence = evidence
             )
         }

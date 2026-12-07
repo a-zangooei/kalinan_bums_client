@@ -49,6 +49,13 @@ object LogSanitizer {
             // Mask FoodBasket server reservation ID across raw, ASP.NET control name, URL-encoded, and JSON formats
             .replace(Regex("""((?:ctl00(?:\x24|%24)cphMain(?:\x24|%24))?hdnReservationId)(?:=|%3D|:\s*)"?([^&\s",}]+)"?""", RegexOption.IGNORE_CASE), "$1=[REDACTED_RESERVATION_ID]")
             .replace(Regex(""""((?:ctl00\x24cphMain\x24)?hdnReservationId)"\s*:\s*"([^"]*)"""", RegexOption.IGNORE_CASE), "\"$1\":\"[REDACTED_RESERVATION_ID]\"")
+            // Mask DailyReservation form selections and credit balance across raw, ASP.NET control name, URL-encoded, and JSON formats
+            .replace(Regex("""((?:ctl00(?:\x24|%24)cphMain(?:\x24|%24)grdDailyReservation(?:\x24|%24)ctl\d+(?:\x24|%24))?(?:chkReserve|drpFood|drpSelf|drpFoodCount))(?:=|%3D|:\s*)"?([^&\s",}]+)"?""", RegexOption.IGNORE_CASE), "$1=[REDACTED_DAILY_SALE]")
+            .replace(Regex(""""((?:ctl00\x24cphMain\x24grdDailyReservation\x24ctl\d+\x24)?(?:chkReserve|drpFood|drpSelf|drpFoodCount))"\s*:\s*"([^"]*)"""", RegexOption.IGNORE_CASE), "\"$1\":\"[REDACTED_DAILY_SALE]\"")
+            .replace(Regex("""(ctl00(?:\x24|%24)cphMain(?:\x24|%24)grdDailyReservation(?:(?:\x24|%24)[^=&\s",}]+)*)(?:=|%3D|:\s*)"?([^&\s",}]+)"?""", RegexOption.IGNORE_CASE), "$1=[REDACTED_DAILY_SALE]")
+            .replace(Regex("""((?:cphMain_)?lblCreditValue)(?:=|%3D|:\s*)"?([^&\n\r",}]+)"?""", RegexOption.IGNORE_CASE), "$1=[REDACTED_CREDIT]")
+            .replace(Regex(""""((?:cphMain_)?lblCreditValue)"\s*:\s*"([^"]*)"""", RegexOption.IGNORE_CASE), "\"$1\":\"[REDACTED_CREDIT]\"")
+            .replace(Regex("""اعتبار\s+شما:\s*[^\n\r<"]+?ریال"""), "اعتبار شما: [REDACTED_CREDIT]")
             // Mask ASP.NET Session Cookie
             .replace(Regex("ASP\\.NET_SessionId(?:=|%3D)([^;,\\s&]+)", RegexOption.IGNORE_CASE), "ASP.NET_SessionId=***")
             // Mask Anti-CSRF Token

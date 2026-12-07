@@ -41,6 +41,7 @@ object CullinanHttpClient {
     val LOGIN_URL: String get() = "$BASE_URL/Login.aspx"
     val DEFAULT_PAGE_URL: String get() = "$BASE_URL/Master/Default.aspx"
     val RESERVATION_URL: String get() = "$BASE_URL/Reservation/Reservation.aspx"
+    val DAILY_RESERVATION_URL: String get() = "$BASE_URL/Reservation/DailyReservation.aspx"
     val FOOD_BASKET_SALE_URL: String get() = "$BASE_URL/FoodBasket/FoodBasketSale.aspx"
     val MESSAGES_URL: String get() = "$BASE_URL/MyCullinan/MyMessage.aspx"
     val PROFILE_URL: String get() = "$BASE_URL/MyCullinan/MyProfile.aspx"
@@ -226,6 +227,8 @@ object CullinanHttpClient {
                 url.contains("MyProfile.aspx", ignoreCase = true)
             val isSensitiveFoodBasketPage = finalUrlStr.contains("FoodBasketSale.aspx", ignoreCase = true) ||
                 url.contains("FoodBasketSale.aspx", ignoreCase = true)
+            val isSensitiveDailyReservationPage = finalUrlStr.contains("DailyReservation.aspx", ignoreCase = true) ||
+                url.contains("DailyReservation.aspx", ignoreCase = true)
             val portalHost = BASE_URL.toHttpUrlOrNull()?.host
             val isPortalRequest = portalHost == null ||
                 req.url.host.equals(portalHost, ignoreCase = true) ||
@@ -247,7 +250,11 @@ object CullinanHttpClient {
                             isLogoutOperation = false
                         )
                     }
-                    if (rawText.isNotEmpty() && !isSensitiveProfilePage && !isSensitiveFoodBasketPage) {
+                    if (rawText.isNotEmpty() &&
+                        !isSensitiveProfilePage &&
+                        !isSensitiveFoodBasketPage &&
+                        !isSensitiveDailyReservationPage
+                    ) {
                         AppLogger.savePageSnapshot(
                             operation = operation,
                             method = method,
