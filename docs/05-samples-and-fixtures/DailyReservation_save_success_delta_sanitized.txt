@@ -1,0 +1,137 @@
+1|#||4|10490|updatePanel|UpdatePanel1|
+                        
+    <link href="../Styles/CSS/FoodSoft.css" rel="stylesheet" type="text/css" />
+    <div id="cphMain_titleBox" class="titleBox" style="display: none;">
+        <label id="cphMain_titleBoxValue">کاربر: نام نمونه - 9900000000000000</label>
+        <div class="backIcon">
+            <a href="../Profile/Profile.aspx?IsRedirect=True">
+                <img src="../Images/Icon/NextWeek.png" style="width: 22px; height: 22px;" title="برگشت به مشخصات افراد"/>
+            </a>
+        </div>
+    </div>
+    <div id="cphMain_messageBox" class="messageBox">
+        <label id="cphMain_messageBoxValue">زمان رزرو روزفروش برای:</br>صبحانه: 19:30:00 الی 23:00:00&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ناهار: 13:00:00 الی 14:20:00&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;شام: 17:30:00 الی 20:20:00&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</label>
+    </div>
+    <div id="cphMain_alertBox" class="alertBox" style="display:none;">
+        <label id="cphMain_alertBoxValue">
+        </label>
+        <div class="topClose">
+            <img src="../Images/Style/esc.png" />
+        </div>
+    </div>
+    <div class="box" style="text-align: center;">
+        <fieldset style="width: 49%; min-height: 130px; float: right;">
+            <legend>تاریخ</legend>
+            <div class="box">
+                <img src="../Images/Icon/Planner48.png" style="height: 33px; width: 33px; float: right;" />
+                <input name="ctl00$cphMain$txtDate" type="text" id="cphMain_txtDate" style="margin-right: 10px;" required="" pattern="((0[1-9]|[12][0-9]|3[01])[- /.](0[1-9]|1[012])[- /.](1)\d\d\d|(1)\d\d\d[- /.](0[1-9]|1[012])[- /.](0[1-9]|[12][0-9]|3[01]))" oninvalid="InvalidMsg(this);" oninput="InvalidMsg(this);" value="1405/09/15" />
+                <input type="image" name="ctl00$cphMain$imgbtnGoToDate" id="cphMain_imgbtnGoToDate" title="انتخاب تاریخ" src="../Images/Icon/NextWeek.png" style="height:33px;width:33px;" />
+            </div>
+            <div class="box" style="clear: both;">
+                <img src="../Images/Icon/Today48.png" style="height: 33px; width: 33px; float: right;" />
+                <label id="cphMain_lblTodayDate" style="font-size: medium; text-align: right; width: 250px">یکشنبه 1405/09/15</label>
+            </div>
+        </fieldset>
+        <fieldset style="width: 49%; min-height: 130px; float: left;">
+            <legend>اعتبار</legend>
+            <label id="cphMain_lblCreditValue" style="text-align: right; font-size: Large; width: 70%;">اعتبار شما: 860,000- ریال</label>
+            <img src="../Images/Icon/Credit.png" style="height: 50px; width: 50px; float: left;" />
+        </fieldset>
+    </div>
+    <div class="GridviewStyle" style="clear: both;">
+        <div>
+	<table class="GridviewStyle" cellspacing="0" rules="all" border="1" id="cphMain_grdDailyReservation" style="border-collapse:collapse;width: 100%;">
+		<tr class="HeaderStyle">
+			<th scope="col" style="width:5%;">رزرو</th><th scope="col" style="width:10%;">وعده غذایی</th><th scope="col" style="width:20%;">سلف</th><th scope="col" style="width:30%;">غذا</th><th scope="col" style="width:10%;">تعداد</th><th scope="col" style="width:10%;">کالری</th><th scope="col" style="width:10%;">مبلغ خرید</th><th scope="col" style="width:5%;">وضعیت</th>
+		</tr><tr class="aspNetDisabled" style="background-color:#F2F2F2;">
+			<td style="width:5%;">
+                        <input id="cphMain_grdDailyReservation_chkReserve_0" type="checkbox" name="ctl00$cphMain$grdDailyReservation$ctl02$chkReserve" disabled="disabled" />
+                    </td><td style="width:10%;">
+                        <span id="cphMain_grdDailyReservation_lblFoodType_0">صبحانه</span>
+                    </td><td style="width:20%;">
+                        <select name="ctl00$cphMain$grdDailyReservation$ctl02$drpSelf" onchange="javascript:setTimeout(&#39;__doPostBack(\&#39;ctl00$cphMain$grdDailyReservation$ctl02$drpSelf\&#39;,\&#39;\&#39;)&#39;, 0)" disabled="disabled" id="cphMain_grdDailyReservation_drpSelf_0" style="width:90%;background:#f2f2f2;">
+				<option selected="selected" value="-1">-</option>
+
+			</select>
+                    </td><td style="width:30%;">
+                        <select name="ctl00$cphMain$grdDailyReservation$ctl02$drpFood" onchange="javascript:setTimeout(&#39;__doPostBack(\&#39;ctl00$cphMain$grdDailyReservation$ctl02$drpFood\&#39;,\&#39;\&#39;)&#39;, 0)" disabled="disabled" id="cphMain_grdDailyReservation_drpFood_0" style="width:90%;background:#f2f2f2;">
+				<option selected="selected" value="-1">-</option>
+
+			</select>
+                    </td><td style="width:10%;">
+                        <select name="ctl00$cphMain$grdDailyReservation$ctl02$drpFoodCount" onchange="javascript:setTimeout(&#39;__doPostBack(\&#39;ctl00$cphMain$grdDailyReservation$ctl02$drpFoodCount\&#39;,\&#39;\&#39;)&#39;, 0)" disabled="disabled" id="cphMain_grdDailyReservation_drpFoodCount_0" style="width:99%;background:#f2f2f2;">
+				<option selected="selected" value="0">0</option>
+
+			</select>
+                    </td><td style="width:10%;">
+                        <span id="cphMain_grdDailyReservation_lblCalorie_0">0</span>
+                    </td><td style="width:10%;">
+                        <span id="cphMain_grdDailyReservation_lblBuyAmount_0">0</span>
+                    </td><td style="width:5%;">
+                        <img id="cphMain_grdDailyReservation_imgStaus_0" title="غیرفعال" src="../Images/Icon/lock24.png" style="vertical-align: inherit;" />
+                    </td>
+		</tr><tr class="aspNetDisabled" style="background-color:#F2F2F2;">
+			<td style="width:5%;">
+                        <input id="cphMain_grdDailyReservation_chkReserve_1" type="checkbox" name="ctl00$cphMain$grdDailyReservation$ctl03$chkReserve" checked="checked" disabled="disabled" />
+                    </td><td style="width:10%;">
+                        <span id="cphMain_grdDailyReservation_lblFoodType_1">ناهار</span>
+                    </td><td style="width:20%;">
+                        <select name="ctl00$cphMain$grdDailyReservation$ctl03$drpSelf" onchange="javascript:setTimeout(&#39;__doPostBack(\&#39;ctl00$cphMain$grdDailyReservation$ctl03$drpSelf\&#39;,\&#39;\&#39;)&#39;, 0)" disabled="disabled" id="cphMain_grdDailyReservation_drpSelf_1" style="width:90%;background:#f2f2f2;">
+				<option selected="selected" value="1">سلف نمونه</option>
+
+			</select>
+                    </td><td style="width:30%;">
+                        <select name="ctl00$cphMain$grdDailyReservation$ctl03$drpFood" onchange="javascript:setTimeout(&#39;__doPostBack(\&#39;ctl00$cphMain$grdDailyReservation$ctl03$drpFood\&#39;,\&#39;\&#39;)&#39;, 0)" disabled="disabled" id="cphMain_grdDailyReservation_drpFood_1" style="width:90%;background:#f2f2f2;">
+				<option selected="selected" value="10001">غذای نمونه ۱ 360000 ریال</option>
+				<option value="10002">غذای نمونه ۲ 360000 ریال</option>
+				<option value="10003" style="color:#ff0000">غذای نمونه ۳ (نیم پرس) 180000 ریال</option>
+
+			</select>
+                    </td><td style="width:10%;">
+                        <select name="ctl00$cphMain$grdDailyReservation$ctl03$drpFoodCount" onchange="javascript:setTimeout(&#39;__doPostBack(\&#39;ctl00$cphMain$grdDailyReservation$ctl03$drpFoodCount\&#39;,\&#39;\&#39;)&#39;, 0)" disabled="disabled" id="cphMain_grdDailyReservation_drpFoodCount_1" style="width:99%;background:#f2f2f2;">
+				<option selected="selected" value="1">1</option>
+
+			</select>
+                    </td><td style="width:10%;">
+                        <span id="cphMain_grdDailyReservation_lblCalorie_1">0</span>
+                    </td><td style="width:10%;">
+                        <span id="cphMain_grdDailyReservation_lblBuyAmount_1">360000</span>
+                    </td><td style="width:5%;">
+                        <img id="cphMain_grdDailyReservation_imgStaus_1" title="رزرو شده، خورده نشده، غیرفعال" src="../Images/Icon/lockAcceptGreen24.png" style="vertical-align: inherit;" />
+                    </td>
+		</tr><tr class="aspNetDisabled" style="background-color:#F2F2F2;">
+			<td style="width:5%;">
+                        <input id="cphMain_grdDailyReservation_chkReserve_2" type="checkbox" name="ctl00$cphMain$grdDailyReservation$ctl04$chkReserve" disabled="disabled" />
+                    </td><td style="width:10%;">
+                        <span id="cphMain_grdDailyReservation_lblFoodType_2">شام</span>
+                    </td><td style="width:20%;">
+                        <select name="ctl00$cphMain$grdDailyReservation$ctl04$drpSelf" onchange="javascript:setTimeout(&#39;__doPostBack(\&#39;ctl00$cphMain$grdDailyReservation$ctl04$drpSelf\&#39;,\&#39;\&#39;)&#39;, 0)" disabled="disabled" id="cphMain_grdDailyReservation_drpSelf_2" style="width:90%;background:#f2f2f2;">
+				<option selected="selected" value="-1">-</option>
+
+			</select>
+                    </td><td style="width:30%;">
+                        <select name="ctl00$cphMain$grdDailyReservation$ctl04$drpFood" onchange="javascript:setTimeout(&#39;__doPostBack(\&#39;ctl00$cphMain$grdDailyReservation$ctl04$drpFood\&#39;,\&#39;\&#39;)&#39;, 0)" disabled="disabled" id="cphMain_grdDailyReservation_drpFood_2" style="width:90%;background:#f2f2f2;">
+				<option selected="selected" value="-1">-</option>
+
+			</select>
+                    </td><td style="width:10%;">
+                        <select name="ctl00$cphMain$grdDailyReservation$ctl04$drpFoodCount" onchange="javascript:setTimeout(&#39;__doPostBack(\&#39;ctl00$cphMain$grdDailyReservation$ctl04$drpFoodCount\&#39;,\&#39;\&#39;)&#39;, 0)" disabled="disabled" id="cphMain_grdDailyReservation_drpFoodCount_2" style="width:99%;background:#f2f2f2;">
+				<option selected="selected" value="0">0</option>
+
+			</select>
+                    </td><td style="width:10%;">
+                        <span id="cphMain_grdDailyReservation_lblCalorie_2">0</span>
+                    </td><td style="width:10%;">
+                        <span id="cphMain_grdDailyReservation_lblBuyAmount_2">0</span>
+                    </td><td style="width:5%;">
+                        <img id="cphMain_grdDailyReservation_imgStaus_2" title="غیرفعال" src="../Images/Icon/lock24.png" style="vertical-align: inherit;" />
+                    </td>
+		</tr>
+	</table>
+</div>
+    </div>
+    <div class="srcDiv">
+        <input name="ctl00$cphMain$btnSave" type="submit" id="cphMain_btnSave" value="ذخیره" />
+    </div>
+
+                    |0|hiddenField|__EVENTTARGET||0|hiddenField|__EVENTARGUMENT||8832|hiddenField|__VIEWSTATE|VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_PLACEHOLDER_VIEWSTATE_|8|hiddenField|__VIEWSTATEGENERATOR|75B13D2C|0|hiddenField|__VIEWSTATEENCRYPTED||0|asyncPostBackControlIDs|||0|postBackControlIDs|||32|updatePanelIDs||tctl00$UpdatePanel1,UpdatePanel1|0|childUpdatePanelIDs|||31|panelsToRefreshIDs||ctl00$UpdatePanel1,UpdatePanel1|3|asyncPostBackTimeout||400|23|formAction||./DailyReservation.aspx|101|scriptStartupBlock|ScriptContentNoTags|toastify('success', 'خرید روزفروش با موفقیت انجام شد', 'عملیات موفق!', 'toast-bottom-right', 'true');|

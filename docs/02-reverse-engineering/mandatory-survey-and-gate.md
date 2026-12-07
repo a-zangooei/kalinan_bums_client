@@ -178,7 +178,7 @@ toastify('<type>', '<message>', '<title>', 'toast-bottom-right', 'true');
 
 ## ۸. موارد تأییدنشده (`[تأییدنشده]`)
 
-1. آیا صفحه‌های دیگری غیر از `/Reservation/Reservation.aspx` (مثل فیش فراموشی یا خرید روزفروش) هم در زمان باز بودن نظرسنجی به `Survey_Answer.aspx` ریدایرکت می‌شوند؟
+1. آیا صفحه‌های دیگری غیر از `/Reservation/Reservation.aspx` (مثل فیش فراموشی یا [خرید روزفروش (`DailyReservation.aspx`)](./daily-reservation-and-sale.md)) هم در زمان باز بودن نظرسنجی به `Survey_Answer.aspx` ریدایرکت می‌شوند؟
 2. رفتار دقیق `POST /Reservation/Reservation.aspx` (رزرو/ناوبری) اگر نظرسنجی حین باز بودن نشست فعال شود.
 3. رفتار فرم در حضور بیش از یک نظرسنجی هم‌زمان و نام‌گذاری کنترل ردیف‌های بعدی (`ctl03`، ...).
 4. انواع پرسش احتمالی غیر از `1` و `3` و پرسش‌هایی با `HiddenMaxAnswer > 1`.

@@ -93,10 +93,10 @@
 مستندات کامل، ساختاریافته و ماژولار پروژه در پوشه استاندارد [**`/docs`**](./docs/README.md) قرار داده شده است:
 
 - 🏛️ [**معماری کلان و پشته نرم‌افزار**](./docs/01-architecture/overview.md): تحلیل لایه‌ها، مدیریت وضعیت، کتابخانه‌ها و [**تشخیص اختیاری کپچا روی دستگاه**](./docs/01-architecture/captcha-on-device.md).
-- 🌐 [**مهندسی معکوس سامانه وب‌فرم**](./docs/02-reverse-engineering/aspnet-protocol.md): کالبدشکافی احراز هویت، رمزنگاری RSA، فریم‌های دلتا، جابه‌جایی هفته، پیام‌ها، پروتکل رزرو/لغو، [**پروفایل من (`MyProfile.aspx` و `UserImage.ashx`)**](./docs/02-reverse-engineering/my-profile-and-user-image.md) و [**نظرسنجی اجباری (`Survey_Answer.aspx`)**](./docs/02-reverse-engineering/mandatory-survey-and-gate.md).
+- 🌐 [**مهندسی معکوس سامانه وب‌فرم**](./docs/02-reverse-engineering/aspnet-protocol.md): کالبدشکافی احراز هویت، رمزنگاری RSA، فریم‌های دلتا، جابه‌جایی هفته، پیام‌ها، پروتکل رزرو/لغو، [**پروفایل من (`MyProfile.aspx` و `UserImage.ashx`)**](./docs/02-reverse-engineering/my-profile-and-user-image.md)، [**نظرسنجی اجباری (`Survey_Answer.aspx`)**](./docs/02-reverse-engineering/mandatory-survey-and-gate.md)، [**سبد غذایی (`FoodBasketSale.aspx`)**](./docs/02-reverse-engineering/food-basket-and-sale.md) و [**خرید روزفروش (`DailyReservation.aspx`)**](./docs/02-reverse-engineering/daily-reservation-and-sale.md).
 - ⚠️ [**ممیزی SSL، زنجیره گواهی و وضعیت فعلی Fallback**](./docs/03-security-and-ssl/ssl-certificate-chain.md): داده‌های اندازه‌گیری‌شده روی `jeton.bums.ac.ir`، علت واقعی خطای Android، شفاف‌سازی ریسک فعلی بدون اعتبارسنجی گواهی و طرح اصلاح آتی.
 - ⚙️ [**راهنمای خط لوله‌های CI/CD**](./docs/04-ci-cd-and-release/github-actions.md): اتوماسیون تست و بیلد، متغیرهای محیطی و امضای پایدار.
-- 📦 [**نمونه‌های واقعی ترافیک شبکه (Fixtures)**](./docs/05-samples-and-fixtures/README.md): فایل‌های نمونه HAR، فیکسچرهای «پروفایل من» و مجموعه فیکسچرهای «نظرسنجی اجباری» برای تست‌های واحد.
+- 📦 [**نمونه‌های واقعی ترافیک شبکه (Fixtures)**](./docs/05-samples-and-fixtures/README.md): فایل‌های نمونه HAR، فیکسچرهای «پروفایل من»، مجموعه‌ی «نظرسنجی اجباری»، فیکسچرهای «سبد غذایی» و «خرید روزفروش» برای تست‌های واحد.
 - 🚀 [**راهنمای شروع سریع و آزمون‌ها**](./docs/06-developer-guide/getting-started.md): راه‌اندازی در Android Studio و افزودن تست‌های جدید.
 
 ---

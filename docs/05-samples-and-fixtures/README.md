@@ -55,6 +55,14 @@
 - **`FoodBasket_flow_sanitized.txt`:** جدول زمانی، هدرها و بدنه‌ی همه‌ی درخواست‌های هر دو ضبط PCAPdroid (شامل ۱۱ و ۱۲ فیلدی بارگذاری، ۱۲ فیلدی فروش و حذف، بررسی `Reservation.aspx` و خروج ۹ فیلدی).
 - **سند مرتبط:** [مهندسی معکوس «سبد غذایی»، «فروش به سبد غذایی» و «حذف از سبد»](../02-reverse-engineering/food-basket-and-sale.md).
 
+### ۹. فیکسچرهای «خرید روزفروش» (`DailyReservation.aspx`)
+- **`DailyReservation_page_sanitized.html`:** HTML اصلی سرور برای `GET /Reservation/DailyReservation.aspx` در حالت قفل (پیش از باز شدن بازه‌ی ناهار، سه‌ردیف ثابت `ctl02` تا `ctl04` در `#cphMain_grdDailyReservation`، `__VIEWSTATEGENERATOR=75B13D2C`، نبود `__EVENTVALIDATION` و ViewState `8748` کاراکتری ماسک‌شده).
+- **`DailyReservation_goto_locked_delta_sanitized.txt`:** پاسخ Delta عملیات «انتخاب تاریخ» (`imgbtnGoToDate`) در حالت قفل (همه‌ی ردیف‌ها `aspNetDisabled`، آیکن `lock24.png`، بدون toast و بدون تغییر ViewState).
+- **`DailyReservation_goto_unlocked_delta_sanitized.txt`:** پاسخ Delta عملیات «انتخاب تاریخ» هنگام باز شدن ردیف ناهار (`ctl03` بدون `aspNetDisabled`، چک‌باکس و منوها فعال، ستون وضعیت خالی، `__LASTFOCUS` جدید و ViewState `8620`).
+- **`DailyReservation_save_success_delta_sanitized.txt`:** پاسخ Delta عملیات «ذخیره / خرید» (`btnSave`) شامل پیام موفق `toastify('success', 'خرید روزفروش با موفقیت انجام شد', ...)`، قفل آنی ردیف با آیکن `lockAcceptGreen24.png`، مبلغ خرید `360000`، کسر فوری اعتبار و ViewState `8832`.
+- **`DailyReservation_flow_sanitized.txt`:** جدول زمانی کامل ضبط PCAPdroid (۱۴۰۵/۰۹/۱۵)، هدرهای مشترک، بدنه‌ی ۱۹ فیلدی انتخاب تاریخ، بدنه‌ی ۲۰ فیلدی خرید (`10076` بایت)، خروج ۷ فیلدی و زنجیره‌ی ViewState.
+- **سند مرتبط:** [مهندسی معکوس «خرید روزفروش» (`DailyReservation.aspx`)](../02-reverse-engineering/daily-reservation-and-sale.md).
+
 ---
 
 ## 🔬 نحوه استفاده در کدهای تست پروژه

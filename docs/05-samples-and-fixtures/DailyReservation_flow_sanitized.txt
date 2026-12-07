@@ -1,0 +1,114 @@
+جریان درخواست‌ها — «خرید روزفروش» (Reservation/DailyReservation.aspx)
+مبنا: ضبط PCAPdroid با رمزگشایی TLS (Chrome 158 روی اندروید)، ۱۴۰۵/۰۹/۱۵ (یکشنبه، ۲۰۲۶-۱۲-۰۶)، ساعت ۱۲:۵۸ تا ۱۳:۰۰ به وقت تهران.
+ضبط از صفحه‌ی ورود شروع شد (ورود و خروج و لغو غذا در دامنه‌ی این گزارش نیستند و فقط برای ترتیب زمانی آمده‌اند).
+کوکی‌ها و هدرهای sec-ch-ua*/Sec-Fetch-*/save-data/priority/accept-encoding حذف شده‌اند. نام، شماره‌ی شناسایی، اعتبار، نام غذا، شناسه‌ی غذا و ViewState ماسک شده‌اند.
+شناسه‌ی غذا: 10001 / 10002 / 10003 (نمونه). غذا: «غذای نمونه ۱/۲/۳». سلف: «سلف نمونه». اعتبار: مقدار نمونه (فقط اختلاف‌ها واقعی‌اند).
+ViewState با «VIEWSTATE_PLACEHOLDER» جایگزین شده؛ فقط طول‌ها واقعی‌اند.
+
+ترتیب رویدادها (ساعت تهران؛ زمان سرور = Date هدر پاسخ + ۳:۳۰)
+ 12:58:09  GET  /Reservation/DailyReservation.aspx → 302 /Login.aspx   (نشست نبود؛ ورود با کپچا، خارج از دامنه)
+ 12:58:28  POST /Login.aspx → 302 /Master/Default.aspx                  (خارج از دامنه)
+ 12:58:32  GET  /Reservation/DailyReservation.aspx → 200 text/html، ۳۳۰۲۶ بایت      (۱)
+ 12:58:47  POST Ajax «انتخاب تاریخ» (imgbtnGoToDate)  → 200 Delta ۲۰۰۰۲ بایت        (۲، حالت قفل)
+ 12:58:48 تا 13:00:04   ۲۲ بار دیگر همان درخواست (۲) (کاربر منتظر باز شدن بازه بود؛ همه ۲۰۰۰۲ بایت و همان پنل)
+ 12:59:22  GET  /Reservation/Reservation.aspx  و  12:59:28 POST /Reservation/Reservation.aspx (لغو یک غذا؛ خارج از دامنه؛ اعتبار (مقدار نمونه) از 860,000- به 500,000- رسید، یعنی ۳۶۰٬۰۰۰ ریال برگشت)
+ 12:59:30  GET  /Reservation/DailyReservation.aspx → 200                         (دوباره صفحه؛ هنوز قفل)
+ 13:00:22  POST Ajax «انتخاب تاریخ» → 200 Delta ۱۹۵۶۸ بایت  (۳)  ← ردیف ناهار **باز** شد (سرور: 09:30:23 GMT)
+ 13:00:26  POST Ajax «ذخیره» (btnSave) → 200 Delta ۲۰۳۴۱ بایت + toast موفق          (۴)
+ 13:00:43  POST خروج (ctl00$logout) → 302 /Login.aspx                                (۵)
+ توجه: آخرین پاسخ قفل: 09:30:03 GMT (۱۳:۰۰:۰۳ تهران)؛ اولین پاسخ باز: 09:30:23 GMT. لحظه‌ی دقیق باز شدن بین این دو است
+ (پیام صفحه: ناهار ۱۳:۰۰:۰۰ تا ۱۴:۲۰:۰۰).
+ توجه: چند اتصال HTTP/2 بود (stream 18 تا ۱۳:۰۰:۰۴، سپس stream 42 از ۱۳:۰۰:۲۲)؛ کوکی نشست یکی بود.
+
+هدرهای مشترک درخواست‌های Ajax (۲، ۳، ۴)
+POST https://jeton.bums.ac.ir/Reservation/DailyReservation.aspx
+Content-Type: application/x-www-form-urlencoded; charset=UTF-8
+X-MicrosoftAjax: Delta=true
+X-Requested-With: XMLHttpRequest
+Cache-Control: no-cache
+Accept: */*
+Origin: https://jeton.bums.ac.ir
+Referer: https://jeton.bums.ac.ir/Reservation/DailyReservation.aspx
+Cookie: <نشست>
+پاسخ: 200، Content-Type: text/plain; charset=utf-8، Cache-Control: private,no-store (قالب Delta ASP.NET)
+
+────────────────────────────────────────────────────────────────
+(۱) GET صفحه — 200 text/html; charset=utf-8، cache-control: private,no-store
+  فرم: <form method="post" action="./DailyReservation.aspx" id="MainForm">
+  فیلدهای مخفی: __EVENTTARGET (خالی)، __EVENTARGUMENT (خالی)، __VIEWSTATE (۸۷۴۸ کاراکتر)، __VIEWSTATEGENERATOR (۸ کاراکتر، 75B13D2C)، __VIEWSTATEENCRYPTED (خالی). __EVENTVALIDATION **ندارد**.
+  (نمونه: DailyReservation_page_sanitized.html)
+
+(۲) انتخاب تاریخ — بدنه‌ی ۱۹ فیلد، حدود ۱۰۱۵۰ بایت (بیشترِ آن ViewState)
+  ctl00$ScriptManager=ctl00$UpdatePanel1|ctl00$cphMain$imgbtnGoToDate
+  ctl00$cphMain$txtDate=1405/09/15
+  ctl00$cphMain$grdDailyReservation$ctl02$drpSelf=-1
+  ctl00$cphMain$grdDailyReservation$ctl02$drpFood=-1
+  ctl00$cphMain$grdDailyReservation$ctl02$drpFoodCount=0
+  ctl00$cphMain$grdDailyReservation$ctl03$drpSelf=1
+  ctl00$cphMain$grdDailyReservation$ctl03$drpFood=10001
+  ctl00$cphMain$grdDailyReservation$ctl03$drpFoodCount=1
+  ctl00$cphMain$grdDailyReservation$ctl04$drpSelf=-1
+  ctl00$cphMain$grdDailyReservation$ctl04$drpFood=-1
+  ctl00$cphMain$grdDailyReservation$ctl04$drpFoodCount=0
+  __EVENTTARGET=
+  __EVENTARGUMENT=
+  __VIEWSTATE=VIEWSTATE_PLACEHOLDER          (۸۷۴۸ کاراکتر؛ از GET)
+  __VIEWSTATEGENERATOR=75B13D2C
+  __VIEWSTATEENCRYPTED=
+  __ASYNCPOST=true
+  ctl00$cphMain$imgbtnGoToDate.x=18          (مختصات کلیک روی دکمه‌ی تصویری ۳۳×۳۳؛ در ضبط x بین ۰ تا ۳۰ و y بین ۶ تا ۳۱ بود)
+  ctl00$cphMain$imgbtnGoToDate.y=12
+  نکته: در درخواست‌های Ajax کنترل‌های disabled هم ارسال می‌شوند (همه‌ی drpSelf/drpFood/drpFoodCount سه ردیف)، ولی چک‌باکس بی‌علامت ارسال نمی‌شود.
+  ترتیب فیلدها در ۲۳ تکرار ثابت نبود (در اولین، __EVENTTARGET قبل از txtDate آمد)؛ ترتیب مهم نبود.
+پاسخ (حالت قفل): Delta با updatePanel (۱۰۴۹۳ کاراکتر) + __VIEWSTATE (۸۷۴۸) + ... بدون toast.
+  هر سه ردیف class="aspNetDisabled" (چک‌باکس، منوها disabled، آیکن lock24 «غیرفعال»)، مبلغ خرید ۰.
+  پیام بالای صفحه: «زمان رزرو روزفروش برای: صبحانه: 19:30:00 الی 23:00:00  ناهار: 13:00:00 الی 14:20:00  شام: 17:30:00 الی 20:20:00»
+  (نمونه: DailyReservation_goto_locked_delta_sanitized.txt)
+
+(۳) انتخاب تاریخ — همان بدنه‌ی (۲) با مختصات کلیک دیگر، Content-Length: 10123 (ViewState ۸۷۴۸ از GET)
+پاسخ (حالت باز): updatePanel (۱۰۱۶۷) + __LASTFOCUS (خالی) + __VIEWSTATE (**۸۶۲۰**) + ...
+  ردیف ناهار (ctl03): <tr> بدون class aspNetDisabled؛ چک‌باکس بدون disabled؛ drpSelf/drpFood/drpFoodCount فعال؛ ستون وضعیت خالی (بدون آیکن)؛ مبلغ خرید ۰.
+  ردیف صبحانه و شام همچنان قفل. دکمه‌ی ذخیره: <input name="ctl00$cphMain$btnSave" type="submit" id="cphMain_btnSave" value="ذخیره">.
+  (نمونه: DailyReservation_goto_unlocked_delta_sanitized.txt)
+
+(۴) خرید (ذخیره) — Content-Length: 10076، بدنه‌ی ۲۰ فیلد
+  ctl00$ScriptManager=ctl00$UpdatePanel1|ctl00$cphMain$btnSave
+  ctl00$cphMain$txtDate=1405/09/15
+  ctl00$cphMain$grdDailyReservation$ctl02$drpSelf=-1
+  ctl00$cphMain$grdDailyReservation$ctl02$drpFood=-1
+  ctl00$cphMain$grdDailyReservation$ctl02$drpFoodCount=0
+  ctl00$cphMain$grdDailyReservation$ctl03$chkReserve=on
+  ctl00$cphMain$grdDailyReservation$ctl03$drpSelf=1
+  ctl00$cphMain$grdDailyReservation$ctl03$drpFood=10001
+  ctl00$cphMain$grdDailyReservation$ctl03$drpFoodCount=1
+  ctl00$cphMain$grdDailyReservation$ctl04$drpSelf=-1
+  ctl00$cphMain$grdDailyReservation$ctl04$drpFood=-1
+  ctl00$cphMain$grdDailyReservation$ctl04$drpFoodCount=0
+  __EVENTTARGET=
+  __EVENTARGUMENT=
+  __VIEWSTATE=VIEWSTATE_PLACEHOLDER          (۸۶۲۰ کاراکتر؛ از پاسخ Delta (۳))
+  __VIEWSTATEGENERATOR=75B13D2C
+  __LASTFOCUS=
+  __VIEWSTATEENCRYPTED=
+  __ASYNCPOST=true
+  ctl00$cphMain$btnSave=ذخیره
+پاسخ ۲۰۳۴۱ بایت: updatePanel (۱۰۵۴۹) + __VIEWSTATE (۸۸۳۲) + ... + scriptStartupBlock:
+  toastify('success', 'خرید روزفروش با موفقیت انجام شد', 'عملیات موفق!', 'toast-bottom-right', 'true');
+  ردیف ناهار: چک‌باکس checked+disabled، منوها disabled، مبلغ خرید ۳۶۰۰۰۰، آیکن lockAcceptGreen24 با عنوان «رزرو شده، خورده نشده، غیرفعال».
+  اعتبار: مقدار قبل منهای ۳۶۰٬۰۰۰ (در نمونه‌ی ماسک‌شده: 500,000- ← 860,000-).
+  (نمونه: DailyReservation_save_success_delta_sanitized.txt)
+
+(۵) خروج (مرجع: گزارش خروج) — POST معمولی (نه Ajax)، Content-Length: 9514، پاسخ 302 /Login.aspx
+  ctl00$cphMain$txtDate=1405/09/15
+  __EVENTTARGET=ctl00$logout
+  __EVENTARGUMENT=
+  __VIEWSTATE=VIEWSTATE_PLACEHOLDER          (۸۸۳۲ کاراکتر؛ آخرین Delta)
+  __VIEWSTATEGENERATOR=75B13D2C
+  __LASTFOCUS=
+  __VIEWSTATEENCRYPTED=
+  (کنترل‌های disabled و چک‌باکس‌ها در POST معمولی نیامدند.)
+
+زنجیره‌ی ViewState: GET (۸۷۴۸) ← (۲) و (۳) با ۸۷۴۸ ← پاسخ (۳): ۸۶۲۰ ← (۴) ← پاسخ: ۸۸۳۲ ← (۵).
+در ۲۳ بار انتخاب تاریخ، ViewState هر بار همان ۸۷۴۸ اولیه بود و سرور پذیرفت.
+Delta: هر پاسخ شامل رکوردهای hiddenField برای __VIEWSTATE/__VIEWSTATEGENERATOR/__VIEWSTATEENCRYPTED (و در حالت باز __LASTFOCUS)،
+asyncPostBackTimeout و formAction (=./DailyReservation.aspx) است. طول رکوردها بر حسب «کاراکتر» است.

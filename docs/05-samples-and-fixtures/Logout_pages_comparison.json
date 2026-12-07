@@ -89,6 +89,28 @@
    "note": "hdnId یک hidden معمولی است (خالی) و مرورگر آن را هم فرستاد؛ دکمه‌های imgbtnMessageText (image) فرستاده نشدند."
   },
   {
+   "page": "DailyReservation",
+   "path": "/Reservation/DailyReservation.aspx",
+   "form_action": "./DailyReservation.aspx",
+   "form_id": "MainForm",
+   "viewstate_generator": "75B13D2C",
+   "viewstate_len_chars": 8832,
+   "eventvalidation": false,
+   "logout_body_fields": [
+    "ctl00$cphMain$txtDate",
+    "__EVENTTARGET",
+    "__EVENTARGUMENT",
+    "__VIEWSTATE",
+    "__VIEWSTATEGENERATOR",
+    "__LASTFOCUS",
+    "__VIEWSTATEENCRYPTED"
+   ],
+   "body_bytes": 9514,
+   "response": "302 -> /Login.aspx",
+   "captured": true,
+   "note": "POST غیر Ajax پس از خرید موفق (۸۸۳۲ نویسه ViewState)؛ کنترل‌های disabled، چک‌باکس‌ها و دکمه‌های btnSave/imgbtnGoToDate ارسال نشدند."
+  },
+  {
    "page": "Survey_Answer",
    "path": "/Survey/Survey_Answer.aspx",
    "form_action": "./Survey_Answer.aspx",

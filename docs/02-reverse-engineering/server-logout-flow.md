@@ -8,7 +8,7 @@
 
 **فیکسچرهای پاک‌سازی‌شده‌ی مرتبط:**
 - [`Logout_flow_sanitized.txt`](../05-samples-and-fixtures/Logout_flow_sanitized.txt): ترتیب زمانی چهار خروج، هدرها، بدنه و چرخه‌ی کوکی.
-- [`Logout_pages_comparison.json`](../05-samples-and-fixtures/Logout_pages_comparison.json): مقایسه‌ی فرم، کنترل‌های ارسالی و `__VIEWSTATEGENERATOR` در پنج صفحه.
+- [`Logout_pages_comparison.json`](../05-samples-and-fixtures/Logout_pages_comparison.json): مقایسه‌ی فرم، کنترل‌های ارسالی و `__VIEWSTATEGENERATOR` در شش صفحه (`Default`، `Reservation`، `MyProfile`، `MyMessage`، `DailyReservation` و `Survey_Answer`).
 - [`Logout_Default_page_sanitized.html`](../05-samples-and-fixtures/Logout_Default_page_sanitized.html): HTML کامل صفحه‌ی داشبورد (`Default.aspx`) شامل لینک خروج.
 - همچنین از فیکسچرهای [`MyProfile_page_sanitized.html`](../05-samples-and-fixtures/MyProfile_page_sanitized.html) و [`Survey_page_sanitized.html`](../05-samples-and-fixtures/Survey_page_sanitized.html) نیز می‌توان برای تست پارسر خروج استفاده کرد.
 
@@ -37,10 +37,11 @@
 | ۳ | پروفایل من (`/MyCullinan/MyProfile.aspx`) | `./MyProfile.aspx` | `B57DACA3` | ۱۶۴۴ | ۵ / ۱۸۴۸ | — |
 | ۴ | پیام‌ها (`/MyCullinan/MyMessage.aspx`) | `./MyMessage.aspx` | `87AF9C2D` | ۳۱۱۶ | ۶ / ۳۴۳۳ | `ctl00$cphMain$hdnId=` (مقدار خالی) |
 | ۵ | فروش به سبد غذایی (`/FoodBasket/FoodBasketSale.aspx`) | `./FoodBasketSale.aspx` | `92079A9C` | ۱۲۱۶ *(پس از Delta)* | ۹ / ۱۵۳۹ | `txtDate`، `drpReserveType`، `drpFoodType`، `hdnReservationId` (`[اندازه‌گیری]`؛ [جزئیات](./food-basket-and-sale.md)) |
-| ۶ | نظرسنجی (`/Survey/Survey_Answer.aspx`) *(ضبط‌نشده)* | `./Survey_Answer.aspx` | `4D6A1972` | ۱۵۱۶ | — | لینک `a#logout` در HTML صفحه موجود است `[اندازه‌گیری]`؛ خروج از آن ضبط نشده `[تأییدنشده]` |
+| ۶ | خرید روزفروش (`/Reservation/DailyReservation.aspx`) | `./DailyReservation.aspx` | `75B13D2C` | ۸۸۳۲ *(پس از Delta)* | ۷ / ۹۵۱۴ | `ctl00$cphMain$txtDate`، `__LASTFOCUS` (`[اندازه‌گیری]`؛ [جزئیات](./daily-reservation-and-sale.md)) |
+| ۷ | نظرسنجی (`/Survey/Survey_Answer.aspx`) *(ضبط‌نشده)* | `./Survey_Answer.aspx` | `4D6A1972` | ۱۵۱۶ | — | لینک `a#logout` در HTML صفحه موجود است `[اندازه‌گیری]`؛ خروج از آن ضبط نشده `[تأییدنشده]` |
 
 - در تمامی موارد ضبط‌شده، طول `__VIEWSTATE` ارسالی دقیقاً برابر طول `__VIEWSTATE` فعلی صفحه (HTML یا آخرین Delta) بود (مرورگر مقدار فعلی DOM را ارسال کرده است). `[اندازه‌گیری]`
-- هیچ‌کدام از این پنج صفحه (۴ صفحه‌ی اول + `FoodBasketSale.aspx`) `__EVENTVALIDATION` نداشتند؛ بااین‌حال در الگوریتم عمومی، در صورت وجود این فیلد در هر صفحه‌ی دیگر باید همراه بدنه ارسال شود. `[اندازه‌گیری]` / `[تأییدنشده]`
+- هیچ‌کدام از این شش صفحه (۴ صفحه‌ی اول + `FoodBasketSale.aspx` + `DailyReservation.aspx`) `__EVENTVALIDATION` نداشتند؛ بااین‌حال در الگوریتم عمومی، در صورت وجود این فیلد در هر صفحه‌ی دیگر باید همراه بدنه ارسال شود. `[اندازه‌گیری]` / `[تأییدنشده]`
 - در صفحه‌ی رزرو، ردیف‌های تیک‌خورده و انتخاب‌های فرم صرفاً به‌دلیل رفتار استاندارد مرورگر در ارسال همه‌ی کنترل‌های موفق به سرور فرستاده می‌شوند و **خروج تغییری در رزروها ذخیره نمی‌کند** (رویداد `ctl00$logout` است نه دکمه‌ی ذخیره). `[استنباط]`
 - دکمه‌های تصویری (`<input type="image">`) و دکمه‌های `submit` (مانند `imgbtnMessageText` در صفحه‌ی پیام‌ها یا `btnFoodReload` / `btnAccept` / `btnCancel` در سبد غذایی) توسط مرورگر در بدنه‌ی خروج ارسال **نمی‌شوند**؛ زیرا ارسال دکمه باعث اجرای رویداد همان دکمه می‌شود. `[اندازه‌گیری]`
 
