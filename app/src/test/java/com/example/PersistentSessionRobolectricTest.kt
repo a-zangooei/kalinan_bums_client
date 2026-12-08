@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -20,6 +21,7 @@ import com.example.data.repository.AuthRepository
 import com.example.data.repository.LogoutStrategy
 import com.example.data.security.BiometricAuthenticator
 import com.example.data.security.BiometricCapabilityChecker
+import com.example.ui.screens.LoginScreenContent
 import com.example.ui.screens.SessionRestoreScreenContent
 import com.example.ui.theme.CullinanTheme
 import com.example.ui.viewmodel.AuthViewModel
@@ -701,5 +703,93 @@ MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3pAPzCnTcX4A3p9w+10PNY5ekRthWl/3mXAN
         }
         assertFalse("Persisted session must stay cleared even after pre-login Login.aspx fetch", store.hasRestorableSession())
         assertTrue(store.loadCookies().isEmpty())
+    }
+
+    @Test
+    fun expiredSessionShowsTemporaryNoticeWithoutRefreshOrRetryButton() {
+        val prefs = UserPreferences(context, fakePrefsFactory())
+        val baseUrl = server.url("/").toString().toHttpUrl()
+        val cookie = Cookie.Builder()
+            .name("ASP.NET_SessionId")
+            .value("EXPIRED_SESSION_ID")
+            .hostOnlyDomain(baseUrl.host)
+            .path("/")
+            .build()
+
+        val store = EncryptedSessionStore(context, fakeSessionStoreFactory())
+        store.persistAuthenticatedSession(
+            cookies = listOf(cookie),
+            meta = PersistedSessionMeta(username = "403100999")
+        )
+
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/Login.aspx"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(LOGIN_HTML))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("CAPTCHA"))
+
+        val vm = createViewModel(prefs, store)
+        awaitCondition {
+            vm.sessionRestoreState.value is SessionRestoreState.RequiresLogin &&
+                !vm.isLoading.value &&
+                vm.pageState.value.publicKeyPem.isNotBlank()
+        }
+
+        // Expired notice must NOT populate persistent errorMessage (which shows login_retry_button)
+        assertNull(vm.errorMessage.value)
+        assertFalse(vm.sessionNoticeMessage.value.isNullOrBlank())
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            val sessionNotice by vm.sessionNoticeMessage.collectAsState()
+            val errorMsg by vm.errorMessage.collectAsState()
+            CullinanTheme(darkTheme = false) {
+                LoginScreenContent(
+                    username = "",
+                    password = "",
+                    passwordVisible = false,
+                    captchaInput = "",
+                    captchaBitmap = null,
+                    rememberMe = false,
+                    isEncryptionAvailable = true,
+                    requiresBiometricUnlock = false,
+                    biometricUnavailableWhileLocked = false,
+                    canQuickFillSavedCredentials = false,
+                    isLoading = false,
+                    isCaptchaRefreshing = false,
+                    errorMessage = errorMsg,
+                    isCompatibilityModeActive = false,
+                    onOpenSettings = null,
+                    onOpenDeviceSecuritySettings = {},
+                    onClearLockedSavedCredentials = {},
+                    onRetryConnection = {},
+                    onBiometricUnlockClick = {},
+                    onQuickFillSavedCredentials = {},
+                    onUsernameChange = {},
+                    onPasswordChange = {},
+                    onTogglePasswordVisibility = {},
+                    onCaptchaChange = {},
+                    onRefreshCaptcha = {},
+                    onToggleRememberMe = {},
+                    onSubmitLogin = {},
+                    sessionNoticeMessage = sessionNotice,
+                    onDismissSessionNotice = { vm.clearSessionNotice() }
+                )
+            }
+        }
+
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("login_session_expired_notice")
+            .assertIsDisplayed()
+            .assertTextContains("منقضی", substring = true)
+        composeRule.onNodeWithTag("login_error_banner").assertDoesNotExist()
+        composeRule.onNodeWithTag("login_retry_button").assertDoesNotExist()
+
+        // Advance past SnackbarDuration.Short (4000ms) -> notice disappears automatically
+        composeRule.mainClock.advanceTimeBy(4_500L)
+        composeRule.waitForIdle()
+
+        assertNull(vm.sessionNoticeMessage.value)
+        composeRule.onNodeWithTag("login_session_expired_notice").assertDoesNotExist()
     }
 }

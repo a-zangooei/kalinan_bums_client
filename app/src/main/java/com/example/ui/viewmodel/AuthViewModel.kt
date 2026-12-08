@@ -131,6 +131,9 @@ class AuthViewModel(
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
+    private val _sessionNoticeMessage = MutableStateFlow<String?>(null)
+    val sessionNoticeMessage: StateFlow<String?> = _sessionNoticeMessage.asStateFlow()
+
     private val _isSslError = MutableStateFlow(false)
     val isSslError: StateFlow<Boolean> = _isSslError.asStateFlow()
 
@@ -235,12 +238,13 @@ class AuthViewModel(
                     sessionStore.clearSession()
                     val reason = outcome.reason.ifBlank { "نشست قبلی شما منقضی شده است؛ لطفاً دوباره وارد شوید." }
                     _sessionRestoreState.value = SessionRestoreState.RequiresLogin(noticeMessage = reason)
+                    _sessionNoticeMessage.value = reason
                     AppLogger.logInfo(
                         "AuthViewModel",
                         "SessionRestoreExpired",
                         "Persisted session rejected by server; cleared and returning to login"
                     )
-                    loadLoginPage(preserveNoticeMessage = reason)
+                    loadLoginPage()
                 }
                 is SessionValidationOutcome.NetworkOrServerError -> {
                     // Keep persisted cookies intact for Retry
@@ -714,6 +718,7 @@ class AuthViewModel(
         viewModelScope.launch {
             _isLoading.value = true
             _errorMessage.value = null
+            _sessionNoticeMessage.value = null
             _isSslError.value = false
 
             val result = authRepository.login(
@@ -794,7 +799,8 @@ class AuthViewModel(
         _sessionRestoreState.value = SessionRestoreState.RequiresLogin(noticeMessage = expiredNotice)
         captchaImageVersion++
         _captchaInput.value = ""
-        _errorMessage.value = expiredNotice
+        _errorMessage.value = null
+        _sessionNoticeMessage.value = expiredNotice?.takeIf { it.isNotBlank() }
         _isSslError.value = false
         // Always clear transient in-memory credentials and password visibility on logout
         _username.value = ""
@@ -822,12 +828,16 @@ class AuthViewModel(
             suppressAutoFillAfterLogout = hasSaved
             _canQuickFillSavedCredentials.value = hasSaved
         }
-        loadLoginPage(preserveNoticeMessage = expiredNotice)
+        loadLoginPage()
     }
 
     fun clearError() {
         _errorMessage.value = null
         _isSslError.value = false
+    }
+
+    fun clearSessionNotice() {
+        _sessionNoticeMessage.value = null
     }
 
     private fun syncAutoCaptchaPreferenceState() {

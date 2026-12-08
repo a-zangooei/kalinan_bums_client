@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,11 +20,21 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +46,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
@@ -78,6 +94,7 @@ fun LoginScreen(
     val isCaptchaAutoFilled by viewModel.isCaptchaAutoFilled.collectAsStateWithLifecycle()
     val captchaSoftMessage by viewModel.captchaSoftMessage.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
+    val sessionNoticeMessage by viewModel.sessionNoticeMessage.collectAsStateWithLifecycle()
     val isSslError by viewModel.isSslError.collectAsStateWithLifecycle()
     val isCompatibilityModeActive by viewModel.isCompatibilityModeActive.collectAsStateWithLifecycle()
 
@@ -124,6 +141,8 @@ fun LoginScreen(
         isLoading = isLoading,
         isCaptchaRefreshing = isCaptchaRefreshing,
         errorMessage = errorMessage,
+        sessionNoticeMessage = sessionNoticeMessage,
+        onDismissSessionNotice = { viewModel.clearSessionNotice() },
         isCompatibilityModeActive = isCompatibilityModeActive,
         onOpenSettings = onOpenSettings,
         onOpenDeviceSecuritySettings = {
@@ -186,12 +205,27 @@ internal fun LoginScreenContent(
     isSolvingCaptcha: Boolean = false,
     isCaptchaAutoFilled: Boolean = false,
     captchaSoftMessage: String? = null,
-    isSslError: Boolean = false
+    isSslError: Boolean = false,
+    sessionNoticeMessage: String? = null,
+    onDismissSessionNotice: () -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val backgroundColor = colorScheme.background
     val topGlowColor = colorScheme.primaryContainer.copy(alpha = 0.55f)
     val accentGlowColor = colorScheme.primary.copy(alpha = 0.08f)
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(sessionNoticeMessage) {
+        val notice = sessionNoticeMessage
+        if (!notice.isNullOrBlank()) {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = notice,
+                duration = SnackbarDuration.Short
+            )
+            onDismissSessionNotice()
+        }
+    }
 
     PersianRtlLayout {
         Surface(
@@ -291,6 +325,46 @@ internal fun LoginScreenContent(
                             isCaptchaAutoFilled = isCaptchaAutoFilled,
                             captchaSoftMessage = captchaSoftMessage
                         )
+                    }
+                }
+
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .widthIn(max = 460.dp)
+                        .testTag("login_session_notice_host")
+                ) { data ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = colorScheme.inverseSurface,
+                        contentColor = colorScheme.inverseOnSurface,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                            .testTag("login_session_expired_notice")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Schedule,
+                                contentDescription = null,
+                                tint = colorScheme.inversePrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = data.visuals.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = colorScheme.inverseOnSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
