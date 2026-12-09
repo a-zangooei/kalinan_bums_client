@@ -1,9 +1,13 @@
 package com.example.ui.screens.menu
 
+import android.app.Activity
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Handler
+import android.os.Looper
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
@@ -106,7 +110,24 @@ fun SurveyWebViewScreen(
     var isPageLoading by remember { mutableStateOf(true) }
     var isSurveyCompletedDetected by remember { mutableStateOf(false) }
     var sslBlockedError by remember { mutableStateOf(false) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var webViewInitError by remember { mutableStateOf(false) }
+    val webViewController = remember { SurveyWebViewLifecycleController() }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
+    fun postUiUpdateIfActive(targetView: WebView, update: () -> Unit) {
+        if (!webViewController.isActiveWebView(targetView)) return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            if (webViewController.isActiveWebView(targetView)) {
+                update()
+            }
+        } else {
+            mainHandler.post {
+                if (webViewController.isActiveWebView(targetView)) {
+                    update()
+                }
+            }
+        }
+    }
 
     LaunchedEffect(isCompatibilityModeActive) {
         if (isCompatibilityModeActive && sslBlockedError) {
@@ -117,28 +138,29 @@ fun SurveyWebViewScreen(
     }
 
     BackHandler {
-        val wv = webViewRef
-        if (!sslBlockedError && wv != null && wv.canGoBack()) {
-            wv.goBack()
+        if (!sslBlockedError && !webViewInitError && webViewController.goBackIfPossible()) {
+            // Handled via WebView back navigation
         } else {
             onCloseAndRefresh()
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(webViewController) {
         onDispose {
-            webViewRef?.apply {
-                stopLoading()
-                destroy()
-            }
-            webViewRef = null
+            mainHandler.removeCallbacksAndMessages(null)
+            webViewController.releaseCurrent()
         }
     }
 
     val launchExternalBrowser: (String) -> Unit = { target ->
         if (SurveyWebViewSecurityPolicy.isAllowedWebScheme(target)) {
             runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target)).apply {
+                    if (context !is Activity) {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+                context.startActivity(intent)
             }
         }
     }
@@ -150,15 +172,17 @@ fun SurveyWebViewScreen(
         isSurveyCompletedDetected = isSurveyCompletedDetected,
         isCompatibilityModeActive = isCompatibilityModeActive,
         sslBlockedError = sslBlockedError,
+        webViewInitError = webViewInitError,
         onCloseAndRefresh = onCloseAndRefresh,
         onRefresh = {
-            if (sslBlockedError) {
+            if (sslBlockedError || webViewInitError) {
                 sslBlockedError = false
+                webViewInitError = false
                 isPageLoading = true
                 pageProgress = 0
             } else {
                 syncSessionCookiesToWebView(effectiveUrl)
-                webViewRef?.reload()
+                webViewController.reloadIfActive()
             }
         },
         onOpenExternalBrowser = { launchExternalBrowser(effectiveUrl) },
@@ -170,12 +194,42 @@ fun SurveyWebViewScreen(
                     .testTag("survey_webview_container"),
                 factory = { ctx ->
                     syncSessionCookiesToWebView(effectiveUrl)
-                    WebView(ctx).apply {
+                    val webView = try {
+                        WebView(ctx)
+                    } catch (e: Exception) {
+                        AppLogger.logError(
+                            tag = "SurveyWebView",
+                            message = "Failed to create SurveyWebView: ${e.message}",
+                            throwable = e,
+                            operation = "WebViewCreateFailed",
+                            errorCategory = "WEBVIEW_INIT_ERROR"
+                        )
+                        mainHandler.post {
+                            isPageLoading = false
+                            webViewInitError = true
+                        }
+                        null
+                    }
+
+                    if (webView == null) {
+                        View(ctx)
+                    } else {
+                        webView.apply {
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+                        runCatching {
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+                        }.onFailure { err ->
+                            AppLogger.logWarn(
+                                component = "SurveyWebView",
+                                operation = "ThirdPartyCookieConfigFailed",
+                                message = "Failed to configure third-party cookies on SurveyWebView: ${err.message}",
+                                throwable = err,
+                                errorCategory = "COOKIE_SYNC_WARN"
+                            )
+                        }
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.allowFileAccess = false
@@ -188,8 +242,12 @@ fun SurveyWebViewScreen(
 
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                pageProgress = newProgress
-                                isPageLoading = newProgress < 100
+                                val targetView = view ?: this@apply
+                                postUiUpdateIfActive(targetView) {
+                                    val bounded = newProgress.coerceIn(0, 100)
+                                    pageProgress = bounded
+                                    isPageLoading = bounded < 100
+                                }
                             }
                         }
 
@@ -198,6 +256,10 @@ fun SurveyWebViewScreen(
                                 view: WebView?,
                                 request: WebResourceRequest?
                             ): Boolean {
+                                val targetView = view ?: this@apply
+                                if (!webViewController.isActiveWebView(targetView)) {
+                                    return true
+                                }
                                 val dest = request?.url ?: return false
                                 val destStr = dest.toString()
                                 if (!SurveyWebViewSecurityPolicy.isAllowedWebScheme(destStr)) {
@@ -217,20 +279,23 @@ fun SurveyWebViewScreen(
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
-                                isPageLoading = false
-                                if (url != null &&
-                                    SurveyWebViewSecurityPolicy.isPortalHost(url, portalHost) &&
-                                    (
-                                        url.contains("Reservation/Reservation.aspx", ignoreCase = true) ||
-                                            url.contains("/Master/Default.aspx", ignoreCase = true)
+                                val targetView = view ?: this@apply
+                                postUiUpdateIfActive(targetView) {
+                                    isPageLoading = false
+                                    if (url != null &&
+                                        SurveyWebViewSecurityPolicy.isPortalHost(url, portalHost) &&
+                                        (
+                                            url.contains("Reservation/Reservation.aspx", ignoreCase = true) ||
+                                                url.contains("/Master/Default.aspx", ignoreCase = true)
+                                            )
+                                    ) {
+                                        isSurveyCompletedDetected = true
+                                        AppLogger.logInfo(
+                                            "SurveyWebView",
+                                            "SurveyCompletionDetected",
+                                            "WebView navigated to $url indicating survey completion"
                                         )
-                                ) {
-                                    isSurveyCompletedDetected = true
-                                    AppLogger.logInfo(
-                                        "SurveyWebView",
-                                        "SurveyCompletionDetected",
-                                        "WebView navigated to $url indicating survey completion"
-                                    )
+                                    }
                                 }
                             }
 
@@ -239,6 +304,11 @@ fun SurveyWebViewScreen(
                                 handler: SslErrorHandler?,
                                 error: SslError?
                             ) {
+                                val targetView = view ?: this@apply
+                                if (!webViewController.isActiveWebView(targetView)) {
+                                    handler?.cancel()
+                                    return
+                                }
                                 val errorUrl = error?.url
                                 val compatActive = currentCompatibilityMode
                                 val shouldProceed = SurveyWebViewSecurityPolicy.shouldProceedOnSslError(
@@ -252,7 +322,9 @@ fun SurveyWebViewScreen(
                                         operation = "WebViewSslCompatibilityProceeded",
                                         message = "Proceeding in SurveyWebView under SSL compatibility mode for host=$portalHost (primaryError=${error?.primaryError})"
                                     )
-                                    sslBlockedError = false
+                                    postUiUpdateIfActive(targetView) {
+                                        sslBlockedError = false
+                                    }
                                     handler?.proceed()
                                 } else {
                                     AppLogger.logWarn(
@@ -268,27 +340,28 @@ fun SurveyWebViewScreen(
                                             errorUrl = errorUrl
                                         )
                                     ) {
-                                        isPageLoading = false
-                                        sslBlockedError = true
+                                        postUiUpdateIfActive(targetView) {
+                                            isPageLoading = false
+                                            sslBlockedError = true
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        webViewRef = this
+                        webViewController.attach(this)
                         AppLogger.logInfo(
                             "SurveyWebView",
                             "LoadSurveyUrl",
                             "Loading $effectiveUrl inside WebView (compatSsl=$currentCompatibilityMode)"
                         )
                         loadUrl(effectiveUrl)
+                        }
                     }
                 },
-                onRelease = { releasedWebView ->
-                    releasedWebView.stopLoading()
-                    releasedWebView.destroy()
-                    if (webViewRef === releasedWebView) {
-                        webViewRef = null
+                onRelease = { releasedView ->
+                    if (releasedView is WebView) {
+                        webViewController.release(releasedView)
                     }
                 }
             )
@@ -309,6 +382,7 @@ internal fun SurveyWebViewScreenContent(
     onRefresh: () -> Unit,
     onOpenExternalBrowser: () -> Unit,
     modifier: Modifier = Modifier,
+    webViewInitError: Boolean = false,
     webViewContent: @Composable () -> Unit
 ) {
     val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -507,7 +581,17 @@ internal fun SurveyWebViewScreenContent(
                     }
                 }
 
-                if (sslBlockedError) {
+                if (sslBlockedError || webViewInitError) {
+                    val cardTitle = if (webViewInitError && !sslBlockedError) {
+                        "مرورگر داخلی در این دستگاه در دسترس نیست"
+                    } else {
+                        "خطای گواهی امنیتی در بارگذاری صفحه"
+                    }
+                    val cardDescription = if (webViewInitError && !sslBlockedError) {
+                        "راه‌اندازی مرورگر درون‌برنامه‌ای با خطا مواجه شد. می‌توانید صفحه نظرسنجی را مستقیماً در مرورگر گوشی باز کنید."
+                    } else {
+                        "مرورگر داخلی برای حفظ امنیت، بارگذاری با گواهی نامعتبر را متوقف کرد. می‌توانید صفحه نظرسنجی را در مرورگر گوشی باز کنید."
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -531,14 +615,14 @@ internal fun SurveyWebViewScreenContent(
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = "خطای گواهی امنیتی در بارگذاری صفحه",
+                                    text = cardTitle,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp,
                                     textAlign = TextAlign.Center
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "مرورگر داخلی برای حفظ امنیت، بارگذاری با گواهی نامعتبر را متوقف کرد. می‌توانید صفحه نظرسنجی را در مرورگر گوشی باز کنید.",
+                                    text = cardDescription,
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
