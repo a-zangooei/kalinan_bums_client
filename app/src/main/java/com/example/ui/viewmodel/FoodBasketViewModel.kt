@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.nutrition.NutritionSyncSink
 import com.example.data.logger.AppLogger
 import com.example.data.model.BasketActionButton
 import com.example.data.model.BasketItemState
@@ -81,7 +82,9 @@ fun interface UpcomingMenusFetcher {
 class FoodBasketViewModel(
     private val repository: FoodBasketDataSource = FoodBasketRepository(),
     private val upcomingMenusFetcher: UpcomingMenusFetcher? = null,
-    private val todayDateProvider: () -> String = { FoodBasketDateUtils.currentTehranJalaliDate() }
+    private val todayDateProvider: () -> String = { FoodBasketDateUtils.currentTehranJalaliDate() },
+    private val nutritionSyncSink: NutritionSyncSink? = null,
+    private val accountUsernameProvider: () -> String = { "" }
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FoodBasketUiState())
@@ -191,7 +194,10 @@ class FoodBasketViewModel(
             try {
                 val result = fetcher.fetchUpcomingMenus(includeNextWeek = isThuOrFri)
                 result.onSuccess { menus ->
-                    menus.forEach { upsertMenuDays(it) }
+                    menus.forEach {
+                        upsertMenuDays(it)
+                        nutritionSyncSink?.onWeeklyMenuSynced(accountUsernameProvider(), it, "BASKET_UPCOMING")
+                    }
                     if (isThuOrFri) {
                         nextWeekFetchedForToday = today
                     }
@@ -406,6 +412,7 @@ class FoodBasketViewModel(
 
             val reloadResult = repository.reloadSlot(targetSlot, activeSession)
             reloadResult.onSuccess { res ->
+                nutritionSyncSink?.onFoodBasketSlotSynced(accountUsernameProvider(), res.slot, res.item)
                 _uiState.update {
                     it.copy(
                         isReloadingSlot = false,
@@ -467,6 +474,14 @@ class FoodBasketViewModel(
                 )
 
                 result.onSuccess { outcome ->
+                    nutritionSyncSink?.onFoodBasketActionOutcome(
+                        accountUsername = accountUsernameProvider(),
+                        action = pending.action,
+                        itemBefore = pending.item,
+                        updatedItem = outcome.updatedItem,
+                        isSuccess = outcome.isSuccess,
+                        isUncertain = false
+                    )
                     _uiState.update {
                         it.copy(
                             pageSession = outcome.updatedSession,
@@ -483,6 +498,7 @@ class FoodBasketViewModel(
                     if (outcome.isSuccess) {
                         val syncReload = repository.reloadSlot(pending.item.slot, outcome.updatedSession)
                         syncReload.onSuccess { synced ->
+                            nutritionSyncSink?.onFoodBasketSlotSynced(accountUsernameProvider(), synced.slot, synced.item)
                             _uiState.update {
                                 it.copy(
                                     pageSession = synced.updatedSession,
@@ -501,6 +517,14 @@ class FoodBasketViewModel(
                     }
                 }.onFailure { err ->
                     if (err is BasketUncertainTimeoutException) {
+                        nutritionSyncSink?.onFoodBasketActionOutcome(
+                            accountUsername = accountUsernameProvider(),
+                            action = pending.action,
+                            itemBefore = pending.item,
+                            updatedItem = null,
+                            isSuccess = false,
+                            isUncertain = true
+                        )
                         _uiState.update {
                             it.copy(
                                 isRecoveringFromTimeout = true,
@@ -513,6 +537,7 @@ class FoodBasketViewModel(
                         }
                         val recovery = repository.reloadSlot(pending.item.slot, session)
                         recovery.onSuccess { synced ->
+                            nutritionSyncSink?.onFoodBasketSlotSynced(accountUsernameProvider(), synced.slot, synced.item)
                             _uiState.update {
                                 it.copy(
                                     isRecoveringFromTimeout = false,
@@ -533,6 +558,14 @@ class FoodBasketViewModel(
                             )
                         }
                     } else {
+                        nutritionSyncSink?.onFoodBasketActionOutcome(
+                            accountUsername = accountUsernameProvider(),
+                            action = pending.action,
+                            itemBefore = pending.item,
+                            updatedItem = null,
+                            isSuccess = false,
+                            isUncertain = false
+                        )
                         applyFailureError(err, defaultMsg = "خطا در ثبت عملیات سبد غذایی")
                     }
                 }

@@ -19,6 +19,14 @@ abstract class RobolectricSdkArgumentProvider : CommandLineArgumentProvider {
   }
 }
 
+class RoomSchemaArgProvider(
+  @get:InputDirectory
+  @get:PathSensitive(PathSensitivity.RELATIVE)
+  val schemaDir: File
+) : CommandLineArgumentProvider {
+  override fun asArguments(): Iterable<String> = listOf("room.schemaLocation=${schemaDir.path}")
+}
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -111,6 +119,9 @@ android {
     compose = true
     buildConfig = true
   }
+  sourceSets {
+    getByName("test").assets.srcDir("$projectDir/schemas")
+  }
   testOptions {
     unitTests {
       isIncludeAndroidResources = true
@@ -135,6 +146,10 @@ android {
       keepDebugSymbols.add("**/libdatastore_shared_counter.so")
     }
   }
+}
+
+ksp {
+  arg(RoomSchemaArgProvider(file("$projectDir/schemas")))
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
@@ -168,13 +183,15 @@ dependencies {
   implementation(libs.androidx.profileinstaller)
   implementation(libs.androidx.security.crypto)
   implementation(libs.androidx.biometric)
-  // implementation(libs.androidx.datastore.preferences)
+  implementation(libs.androidx.datastore.preferences)
+  implementation(libs.androidx.glance.appwidget)
+  implementation(libs.androidx.glance.material3)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
-  // implementation(libs.androidx.navigation.compose)
-  // implementation(libs.androidx.room.ktx)
-  // implementation(libs.androidx.room.runtime)
+  implementation(libs.androidx.navigation.compose)
+  implementation(libs.androidx.room.ktx)
+  implementation(libs.androidx.room.runtime)
   // implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
@@ -207,6 +224,7 @@ dependencies {
   testImplementation(libs.robolectric)
   robolectricSdk(libs.robolectric.android14)
   testImplementation(libs.mockwebserver)
+  testImplementation(libs.androidx.room.testing)
   testImplementation("org.json:json:20240303")
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
@@ -215,6 +233,6 @@ dependencies {
   androidTestImplementation(libs.androidx.runner)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
-  // "ksp"(libs.androidx.room.compiler)
+  "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
 }

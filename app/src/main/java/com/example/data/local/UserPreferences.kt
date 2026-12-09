@@ -208,6 +208,27 @@ class UserPreferences @VisibleForTesting internal constructor(
             AppLogger.logInfo("UserPreferences", "LocalStudentOnlyChanged", "Local student lunch-only mode set to $value")
         }
 
+    /**
+     * Controls whether per-username local nutrition history, menus, ratings, and consumption logs
+     * remain stored on-device after logout. Enabled by default per user preference.
+     */
+    var keepNutritionDataAcrossLogout: Boolean
+        get() = uiPrefs.getBoolean(KEY_KEEP_NUTRITION_DATA_ON_LOGOUT, true)
+        set(value) {
+            uiPrefs.edit().putBoolean(KEY_KEEP_NUTRITION_DATA_ON_LOGOUT, value).apply()
+            AppLogger.logInfo(
+                "UserPreferences",
+                "KeepNutritionDataChanged",
+                "Keep local nutrition data across logout set to $value"
+            )
+        }
+
+    var lastActiveNutritionUsername: String
+        get() = uiPrefs.getString(KEY_LAST_NUTRITION_USERNAME, "") ?: ""
+        set(value) {
+            uiPrefs.edit().putString(KEY_LAST_NUTRITION_USERNAME, value.trim()).apply()
+        }
+
     var persistInsecureSsl: Boolean
         get() = uiPrefs.getBoolean(KEY_PERSIST_INSECURE_SSL, false)
         set(value) {
@@ -279,6 +300,8 @@ class UserPreferences @VisibleForTesting internal constructor(
         internal const val KEY_DEV_MODE = "dev_mode_unlocked"
         internal const val KEY_AUTO_CAPTCHA_ENABLED = "auto_captcha_enabled"
         internal const val KEY_LOCAL_STUDENT_ONLY = "local_student_only"
+        internal const val KEY_KEEP_NUTRITION_DATA_ON_LOGOUT = "keep_nutrition_data_across_logout"
+        internal const val KEY_LAST_NUTRITION_USERNAME = "last_nutrition_username"
         internal const val KEY_PERSIST_INSECURE_SSL = "persist_insecure_ssl"
         internal const val KEY_SAVED_INSECURE_SSL_ENABLED = "saved_insecure_ssl_enabled"
         internal const val KEY_MIGRATION_VERSION = "crypto_migration_version"

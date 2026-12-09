@@ -65,6 +65,7 @@ import com.example.ui.screens.settings.AutoCaptchaSettingsSection
 import com.example.ui.screens.settings.DeveloperToolsSection
 import com.example.ui.screens.settings.MealDisplayPreferencesSection
 import com.example.ui.screens.settings.NetworkStatusSection
+import com.example.ui.screens.settings.NutritionDataRetentionSection
 import com.example.ui.screens.settings.SecurityBiometricSection
 import com.example.ui.screens.settings.ThemeSelectionSection
 import com.example.ui.theme.CullinanTheme
@@ -90,6 +91,7 @@ fun SettingsScreen(
     var isBiometricEnabled by remember { mutableStateOf(userPrefs.isBiometricLockEnabled) }
     var isAutoCaptchaEnabled by remember { mutableStateOf(userPrefs.isAutoCaptchaEnabled) }
     var isLocalStudentOnly by remember { mutableStateOf(userPrefs.isLocalStudentOnly) }
+    var keepNutritionData by remember { mutableStateOf(userPrefs.keepNutritionDataAcrossLogout) }
     var isPersistInsecureSsl by remember { mutableStateOf(userPrefs.persistInsecureSsl) }
     var canUseBiometric by remember { mutableStateOf(BiometricHelper.canAuthenticate(context)) }
     var tapCounter by remember { mutableIntStateOf(0) }
@@ -121,6 +123,7 @@ fun SettingsScreen(
                 isBiometricEnabled = userPrefs.isBiometricLockEnabled
                 isAutoCaptchaEnabled = userPrefs.isAutoCaptchaEnabled
                 isLocalStudentOnly = userPrefs.isLocalStudentOnly
+                keepNutritionData = userPrefs.keepNutritionDataAcrossLogout
                 isPersistInsecureSsl = userPrefs.persistInsecureSsl
                 canUseBiometric = BiometricHelper.canAuthenticate(context)
                 OcrModuleController.refreshStatus(context)
@@ -280,7 +283,18 @@ fun SettingsScreen(
         },
         onOpenCaptchaLab = { showCaptchaLab = true },
         isCaptchaLabArchivingActive = isCaptchaLabArchiving,
-        captchaLabArchivedCount = captchaLabRecords.size
+        captchaLabArchivedCount = captchaLabRecords.size,
+        keepNutritionDataAcrossLogout = keepNutritionData,
+        onToggleKeepNutritionData = { enabled ->
+            userPrefs.keepNutritionDataAcrossLogout = enabled
+            keepNutritionData = enabled
+            val msg = if (enabled) {
+                "داده‌های تغذیه هر حساب پس از خروج نگهداری خواهند شد."
+            } else {
+                "هنگام خروج، داده‌های تغذیه حساب فعال پاک‌سازی خواهند شد."
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
     )
 
     // Dedicated Full-Screen Captcha Lab
@@ -344,7 +358,9 @@ internal fun SettingsScreenContent(
     isLocalStudentOnly: Boolean = false,
     onToggleLocalStudentOnly: (Boolean) -> Unit = {},
     isInsecureSslPersisted: Boolean = false,
-    onTogglePersistInsecureSsl: (Boolean) -> Unit = {}
+    onTogglePersistInsecureSsl: (Boolean) -> Unit = {},
+    keepNutritionDataAcrossLogout: Boolean = true,
+    onToggleKeepNutritionData: (Boolean) -> Unit = {}
 ) {
     PersianRtlLayout {
         Scaffold(
@@ -395,6 +411,13 @@ internal fun SettingsScreenContent(
                 MealDisplayPreferencesSection(
                     isLocalStudentOnly = isLocalStudentOnly,
                     onToggleLocalStudentOnly = onToggleLocalStudentOnly
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                NutritionDataRetentionSection(
+                    keepNutritionDataAcrossLogout = keepNutritionDataAcrossLogout,
+                    onToggleKeepNutritionData = onToggleKeepNutritionData
                 )
 
                 Spacer(modifier = Modifier.height(20.dp))

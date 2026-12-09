@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.compose.runtime.Immutable
 import com.example.data.captcha.solver.CaptchaResult
 import com.example.data.captcha.solver.CaptchaSolver
 import com.example.data.captcha.solver.MlKitCaptchaSolver
@@ -12,6 +13,9 @@ import com.example.data.local.EncryptedSessionStore
 import com.example.data.local.PersistedSessionMeta
 import com.example.data.local.SessionPersistence
 import com.example.data.local.UserPreferences
+import com.example.data.local.nutrition.AccountProfileEntity
+import com.example.data.local.nutrition.FoodNormalizationUtil
+import com.example.data.local.nutrition.RoomNutritionRepository
 import com.example.data.logger.AppLogger
 import com.example.data.logger.LogEntry
 import com.example.data.logger.LogLevel
@@ -30,6 +34,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+@Immutable
+data class OfflineViewerSession(
+    val accountUsername: String,
+    val studentDisplayName: String,
+    val lastOnlineSyncAtMs: Long
+)
 
 sealed interface SessionRestoreState {
     data object Checking : SessionRestoreState
@@ -52,7 +63,8 @@ class AuthViewModel(
     private val ocrModuleAvailabilityChecker: suspend () -> Boolean = {
         OcrModuleController.isModuleReadyForSolve(application)
     },
-    private val sessionStore: SessionPersistence = EncryptedSessionStore.getInstance(application)
+    private val sessionStore: SessionPersistence = EncryptedSessionStore.getInstance(application),
+    nutritionRepository: RoomNutritionRepository? = null
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(
@@ -79,6 +91,15 @@ class AuthViewModel(
         userPrefs,
         BiometricCapabilityChecker { BiometricHelper.canAuthenticate(it) }
     )
+
+    private var attachedNutritionRepository: RoomNutritionRepository? = nutritionRepository
+    private var profilesCollectJob: Job? = null
+
+    private val _offlineProfiles = MutableStateFlow<List<AccountProfileEntity>>(emptyList())
+    val offlineProfiles: StateFlow<List<AccountProfileEntity>> = _offlineProfiles.asStateFlow()
+
+    private val _offlineSession = MutableStateFlow<OfflineViewerSession?>(null)
+    val offlineSession: StateFlow<OfflineViewerSession?> = _offlineSession.asStateFlow()
 
     private val _isEncryptionAvailable = MutableStateFlow(userPrefs.isEncryptionAvailable)
     val isEncryptionAvailable: StateFlow<Boolean> = _isEncryptionAvailable.asStateFlow()
@@ -161,6 +182,7 @@ class AuthViewModel(
     init {
         CullinanHttpClient.attachSessionPersistence(sessionStore)
         syncCredentialState(initialLoad = true)
+        attachedNutritionRepository?.let { attachNutritionRepository(it) }
         val hasRestorable = sessionStore.hasRestorableSession()
         AppLogger.logDebug(
             "AuthViewModel",
@@ -171,6 +193,63 @@ class AuthViewModel(
             attemptSessionRestore()
         } else {
             loadLoginPage()
+        }
+    }
+
+    fun attachNutritionRepository(repository: RoomNutritionRepository) {
+        if (attachedNutritionRepository === repository && profilesCollectJob?.isActive == true) {
+            return
+        }
+        attachedNutritionRepository = repository
+        profilesCollectJob?.cancel()
+        profilesCollectJob = viewModelScope.launch {
+            repository.observeAllProfiles().collect { profiles ->
+                _offlineProfiles.value = profiles
+            }
+        }
+    }
+
+    fun enterOfflineMode(accountUsername: String? = null): Boolean {
+        val currentRestore = _sessionRestoreState.value
+        if (currentRestore is SessionRestoreState.BiometricRequired) {
+            return false
+        }
+        val profiles = _offlineProfiles.value
+        if (profiles.isEmpty()) return false
+
+        val normalizedRequested = accountUsername?.let { FoodNormalizationUtil.normalizeAccountUsername(it) }
+            ?.takeIf { it.isNotBlank() }
+        val preferredStored = FoodNormalizationUtil.normalizeAccountUsername(userPrefs.lastActiveNutritionUsername)
+            .takeIf { it.isNotBlank() }
+
+        val targetProfile = profiles.firstOrNull { it.accountUsername == normalizedRequested }
+            ?: profiles.firstOrNull { it.accountUsername == preferredStored }
+            ?: profiles.first()
+
+        loadPageJob?.cancel()
+        refreshCaptchaJob?.cancel()
+        restoreSessionJob?.cancel()
+        cancelCaptchaSolveAndClearStatus(clearSoftMessage = true)
+        _isLoading.value = false
+
+        userPrefs.lastActiveNutritionUsername = targetProfile.accountUsername
+        _offlineSession.value = OfflineViewerSession(
+            accountUsername = targetProfile.accountUsername,
+            studentDisplayName = targetProfile.studentDisplayName,
+            lastOnlineSyncAtMs = targetProfile.lastOnlineSyncAtMs
+        )
+        AppLogger.logInfo("AuthViewModel", "OfflineModeEntered", "Entered offline nutrition viewer mode")
+        return true
+    }
+
+    fun exitOfflineMode(forceLoginScreen: Boolean = false) {
+        if (_offlineSession.value == null) return
+        _offlineSession.value = null
+        AppLogger.logInfo("AuthViewModel", "OfflineModeExited", "Exited offline viewer mode")
+        if (forceLoginScreen || !sessionStore.hasRestorableSession()) {
+            loadLoginPage()
+        } else {
+            attemptSessionRestore()
         }
     }
 
@@ -212,6 +291,15 @@ class AuthViewModel(
                 }
                 is SessionValidationOutcome.Valid -> {
                     val session = outcome.session
+                    val resolvedUser = FoodNormalizationUtil.normalizeAccountUsername(
+                        savedMeta?.username?.ifBlank { session.studentNumber } ?: session.studentNumber
+                    )
+                    if (resolvedUser.isNotBlank()) {
+                        userPrefs.lastActiveNutritionUsername = resolvedUser
+                        viewModelScope.launch {
+                            runCatching { attachedNutritionRepository?.ensureDefaultTagsSeeded(resolvedUser) }
+                        }
+                    }
                     sessionStore.updateStudentMetadata(session.studentName, session.studentNumber)
                     if (userPrefs.isBiometricLockEnabled) {
                         val canAuth = biometricCapabilityChecker.canAuthenticate(getApplication())
@@ -225,6 +313,7 @@ class AuthViewModel(
                             "Validated session requires biometric unlock (canAuth=$canAuth)"
                         )
                     } else {
+                        _offlineSession.value = null
                         _sessionRestoreState.value = SessionRestoreState.Restored(session)
                         AppLogger.logInfo(
                             "AuthViewModel",
@@ -742,6 +831,17 @@ class AuthViewModel(
                     )
                 )
 
+                val normalizedUser = FoodNormalizationUtil.normalizeAccountUsername(
+                    user.ifBlank { session.studentNumber }
+                )
+                if (normalizedUser.isNotBlank()) {
+                    userPrefs.lastActiveNutritionUsername = normalizedUser
+                    viewModelScope.launch {
+                        runCatching { attachedNutritionRepository?.ensureDefaultTagsSeeded(normalizedUser) }
+                    }
+                }
+                _offlineSession.value = null
+
                 if (_rememberMe.value && userPrefs.isEncryptionAvailable) {
                     userPrefs.rememberMe = true
                     userPrefs.saveCredentials(user, pass)
@@ -998,6 +1098,7 @@ class AuthViewModel(
     }
 
     override fun onCleared() {
+        profilesCollectJob?.cancel()
         restoreSessionJob?.cancel()
         loadPageJob?.cancel()
         refreshCaptchaJob?.cancel()

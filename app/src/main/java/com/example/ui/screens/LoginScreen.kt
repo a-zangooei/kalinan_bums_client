@@ -39,7 +39,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -58,6 +60,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.nutrition.AccountProfileEntity
 import com.example.data.model.UserSession
 import com.example.data.security.BiometricHelper
 import com.example.ui.components.PersianRtlLayout
@@ -67,6 +70,8 @@ import com.example.ui.screens.login.InsecureSslActiveWarningBanner
 import com.example.ui.screens.login.LoginBrandingHeader
 import com.example.ui.screens.login.LoginCredentialsCard
 import com.example.ui.screens.login.LoginErrorBanner
+import com.example.ui.screens.login.OfflineAccountPickerDialog
+import com.example.ui.screens.login.OfflineModeEntryButton
 import com.example.ui.screens.login.ServerConnectionBadge
 import com.example.ui.theme.CullinanTheme
 import com.example.ui.viewmodel.AuthViewModel
@@ -97,6 +102,7 @@ fun LoginScreen(
     val sessionNoticeMessage by viewModel.sessionNoticeMessage.collectAsStateWithLifecycle()
     val isSslError by viewModel.isSslError.collectAsStateWithLifecycle()
     val isCompatibilityModeActive by viewModel.isCompatibilityModeActive.collectAsStateWithLifecycle()
+    val offlineProfiles by viewModel.offlineProfiles.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -168,7 +174,11 @@ fun LoginScreen(
         isSolvingCaptcha = isSolvingCaptcha,
         isCaptchaAutoFilled = isCaptchaAutoFilled,
         captchaSoftMessage = captchaSoftMessage,
-        isSslError = isSslError
+        isSslError = isSslError,
+        offlineProfiles = offlineProfiles,
+        onEnterOfflineMode = { chosenUser ->
+            viewModel.enterOfflineMode(chosenUser)
+        }
     )
 }
 
@@ -207,13 +217,16 @@ internal fun LoginScreenContent(
     captchaSoftMessage: String? = null,
     isSslError: Boolean = false,
     sessionNoticeMessage: String? = null,
-    onDismissSessionNotice: () -> Unit = {}
+    onDismissSessionNotice: () -> Unit = {},
+    offlineProfiles: List<AccountProfileEntity> = emptyList(),
+    onEnterOfflineMode: (String?) -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val backgroundColor = colorScheme.background
     val topGlowColor = colorScheme.primaryContainer.copy(alpha = 0.55f)
     val accentGlowColor = colorScheme.primary.copy(alpha = 0.08f)
     val snackbarHostState = remember { SnackbarHostState() }
+    var showOfflineAccountPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(sessionNoticeMessage) {
         val notice = sessionNoticeMessage
@@ -325,7 +338,32 @@ internal fun LoginScreenContent(
                             isCaptchaAutoFilled = isCaptchaAutoFilled,
                             captchaSoftMessage = captchaSoftMessage
                         )
+
+                        if (offlineProfiles.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OfflineModeEntryButton(
+                                profileCount = offlineProfiles.size,
+                                onClick = {
+                                    if (offlineProfiles.size == 1) {
+                                        onEnterOfflineMode(offlineProfiles.first().accountUsername)
+                                    } else {
+                                        showOfflineAccountPicker = true
+                                    }
+                                }
+                            )
+                        }
                     }
+                }
+
+                if (showOfflineAccountPicker && offlineProfiles.isNotEmpty()) {
+                    OfflineAccountPickerDialog(
+                        profiles = offlineProfiles,
+                        onAccountSelected = { selectedUsername ->
+                            showOfflineAccountPicker = false
+                            onEnterOfflineMode(selectedUsername)
+                        },
+                        onDismiss = { showOfflineAccountPicker = false }
+                    )
                 }
 
                 SnackbarHost(

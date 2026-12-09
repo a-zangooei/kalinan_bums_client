@@ -68,10 +68,13 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.local.nutrition.AccountProfileEntity
 import com.example.data.security.BiometricHelper
 import com.example.ui.components.PersianRtlLayout
 import com.example.ui.screens.login.InsecureSslActiveWarningBanner
 import com.example.ui.screens.login.LoginBrandingHeader
+import com.example.ui.screens.login.OfflineAccountPickerDialog
+import com.example.ui.screens.login.OfflineModeEntryButton
 import com.example.ui.screens.login.ServerConnectionBadge
 import com.example.ui.theme.TealPrimary
 import com.example.ui.viewmodel.SessionRestoreState
@@ -85,7 +88,9 @@ fun SessionRestoreScreen(
     onRequestBiometricUnlock: (com.example.data.security.BiometricAuthenticator?) -> Unit,
     onRefreshBiometricCapability: () -> Unit,
     onOpenSettings: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    offlineProfiles: List<AccountProfileEntity> = emptyList(),
+    onEnterOfflineMode: (String?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -127,7 +132,9 @@ fun SessionRestoreScreen(
             openDeviceSecuritySettings(context)
         },
         onOpenSettings = onOpenSettings,
-        modifier = modifier
+        modifier = modifier,
+        offlineProfiles = offlineProfiles,
+        onEnterOfflineMode = onEnterOfflineMode
     )
 }
 
@@ -140,12 +147,15 @@ internal fun SessionRestoreScreenContent(
     onTriggerBiometricClick: () -> Unit,
     onOpenDeviceSecuritySettings: () -> Unit,
     onOpenSettings: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    offlineProfiles: List<AccountProfileEntity> = emptyList(),
+    onEnterOfflineMode: (String?) -> Unit = {}
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val backgroundColor = colorScheme.background
     val topGlowColor = colorScheme.primaryContainer.copy(alpha = 0.55f)
     val accentGlowColor = colorScheme.primary.copy(alpha = 0.08f)
+    var showOfflineAccountPicker by remember { mutableStateOf(false) }
 
     PersianRtlLayout {
         Surface(
@@ -230,11 +240,30 @@ internal fun SessionRestoreScreenContent(
                                     isSslError = restoreState.isSslError,
                                     onRetryRestore = onRetryRestore,
                                     onOpenSettings = onOpenSettings,
-                                    onAbandonAndGoToLogin = onAbandonAndGoToLogin
+                                    onAbandonAndGoToLogin = onAbandonAndGoToLogin,
+                                    offlineProfileCount = offlineProfiles.size,
+                                    onOfflineModeClick = {
+                                        if (offlineProfiles.size == 1) {
+                                            onEnterOfflineMode(offlineProfiles.first().accountUsername)
+                                        } else {
+                                            showOfflineAccountPicker = true
+                                        }
+                                    }
                                 )
                             }
                         }
                     }
+                }
+
+                if (showOfflineAccountPicker && offlineProfiles.isNotEmpty()) {
+                    OfflineAccountPickerDialog(
+                        profiles = offlineProfiles,
+                        onAccountSelected = { chosen ->
+                            showOfflineAccountPicker = false
+                            onEnterOfflineMode(chosen)
+                        },
+                        onDismiss = { showOfflineAccountPicker = false }
+                    )
                 }
             }
         }
@@ -456,7 +485,9 @@ private fun SessionNetworkErrorCard(
     isSslError: Boolean = false,
     onRetryRestore: () -> Unit,
     onOpenSettings: (() -> Unit)? = null,
-    onAbandonAndGoToLogin: () -> Unit
+    onAbandonAndGoToLogin: () -> Unit,
+    offlineProfileCount: Int = 0,
+    onOfflineModeClick: () -> Unit = {}
 ) {
     Card(
         modifier = Modifier
@@ -594,6 +625,14 @@ private fun SessionNetworkErrorCard(
                     text = "رفتن به صفحه ورود",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            if (offlineProfileCount > 0) {
+                Spacer(modifier = Modifier.height(8.dp))
+                OfflineModeEntryButton(
+                    profileCount = offlineProfileCount,
+                    onClick = onOfflineModeClick
                 )
             }
         }

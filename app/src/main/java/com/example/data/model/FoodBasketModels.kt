@@ -269,6 +269,25 @@ object FoodBasketDateUtils {
         return cmpStart >= 0 && cmpEnd <= 0
     }
 
+    fun daysBetweenJalali(olderJalali: String, newerJalali: String): Int? {
+        val (y1, m1, d1) = parseJalaliParts(olderJalali) ?: return null
+        val (y2, m2, d2) = parseJalaliParts(newerJalali) ?: return null
+        return (jalaliToEpochDays(y2, m2, d2) - jalaliToEpochDays(y1, m1, d1)).toInt()
+    }
+
+    fun persianDayName(jalaliDate: String): String {
+        return when (jalaliToDayOfWeekIndex(jalaliDate)) {
+            0 -> "شنبه"
+            1 -> "یکشنبه"
+            2 -> "دوشنبه"
+            3 -> "سه‌شنبه"
+            4 -> "چهارشنبه"
+            5 -> "پنجشنبه"
+            6 -> "جمعه"
+            else -> ""
+        }
+    }
+
     fun currentTehranJalaliDate(nowMillis: Long = System.currentTimeMillis()): String {
         val cal = Calendar.getInstance(TEHRAN_TIME_ZONE, Locale.US).apply {
             timeInMillis = nowMillis

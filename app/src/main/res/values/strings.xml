@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">کالینان</string>
+    <string name="widget_today_meals_title">غذای امروز</string>
+    <string name="widget_today_meals_description">نمایش برنامه غذای امروز، وضعیت رزرو و مصرف از حافظه محلی</string>
+    <string name="nav_nutrition_assistant">دستیار تغذیه</string>
+    <string name="offline_mode_enter">ورود به حالت آفلاین</string>
 </resources>
-

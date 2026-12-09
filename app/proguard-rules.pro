@@ -32,3 +32,11 @@
 -keep class com.google.mlkit.vision.text.latin.** { *; }
 -keep class com.google.android.gms.common.moduleinstall.** { *; }
 
+# Preserve Jetpack Glance widget receiver & Room schema classes
+-keep class com.example.widget.** { *; }
+-keep class com.example.data.local.nutrition.** { *; }
+-keepclassmembers class * extends androidx.glance.appwidget.action.ActionCallback {
+    public <init>();
+}
+
+

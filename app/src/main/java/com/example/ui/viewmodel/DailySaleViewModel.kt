@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.nutrition.NutritionSyncSink
 import com.example.data.logger.AppLogger
 import com.example.data.model.DailySaleFoodOption
 import com.example.data.model.DailySaleMeal
@@ -78,7 +79,9 @@ class DailySaleViewModel(
     private val maxPollAttempts: Int = DailySaleUiState.DEFAULT_MAX_POLL_ATTEMPTS,
     private val todayDateProvider: () -> String = { FoodBasketDateUtils.currentTehranJalaliDate() },
     private val nowElapsedMsProvider: () -> Long = { System.currentTimeMillis() },
-    private val pollDelay: suspend (Long) -> Unit = { delay(it) }
+    private val pollDelay: suspend (Long) -> Unit = { delay(it) },
+    private val nutritionSyncSink: NutritionSyncSink? = null,
+    private val accountUsernameProvider: () -> String = { "" }
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DailySaleUiState(maxPollAttempts = maxPollAttempts))
@@ -117,6 +120,7 @@ class DailySaleViewModel(
             }
             val result = repository.openPage()
             result.onSuccess { loaded ->
+                nutritionSyncSink?.onDailySaleStateSynced(accountUsernameProvider(), loaded)
                 _uiState.update { prev ->
                     val effectiveDate = prev.jalaliDateInput.ifBlank { loaded.dateJalali }
                     prev.copy(
@@ -205,6 +209,7 @@ class DailySaleViewModel(
             }
             val result = repository.refreshDate(normalizedDate, activePage)
             result.onSuccess { reload ->
+                nutritionSyncSink?.onDailySaleStateSynced(accountUsernameProvider(), reload.state)
                 _uiState.update { prev ->
                     prev.copy(
                         isRefreshingDate = false,
@@ -287,6 +292,7 @@ class DailySaleViewModel(
                 val result = repository.refreshDate(targetDate, latestPage)
                 var shouldStop = false
                 result.onSuccess { reload ->
+                    nutritionSyncSink?.onDailySaleStateSynced(accountUsernameProvider(), reload.state)
                     val hasUnlocked = reload.state.rows.any { it.status == DailySaleRowStatus.OPEN }
                     _uiState.update { prev ->
                         prev.copy(
@@ -480,6 +486,15 @@ class DailySaleViewModel(
                     state = activePage
                 )
                 result.onSuccess { outcome ->
+                    nutritionSyncSink?.onDailySalePurchaseOutcome(
+                        accountUsername = accountUsernameProvider(),
+                        stateBefore = activePage,
+                        rowBefore = pending.row,
+                        selectedFood = pending.selectedFood,
+                        quantity = pending.quantity,
+                        outcome = outcome,
+                        isUncertain = false
+                    )
                     _uiState.update { prev ->
                         prev.copy(
                             isExecutingPurchase = false,
@@ -495,11 +510,29 @@ class DailySaleViewModel(
                     }
                 }.onFailure { err ->
                     if (err is DailySaleUncertainTimeoutException) {
+                        nutritionSyncSink?.onDailySalePurchaseOutcome(
+                            accountUsername = accountUsernameProvider(),
+                            stateBefore = activePage,
+                            rowBefore = pending.row,
+                            selectedFood = pending.selectedFood,
+                            quantity = pending.quantity,
+                            outcome = null,
+                            isUncertain = true
+                        )
                         recoverAfterPurchaseTimeout(
                             targetMeal = pending.row.meal,
                             stateBeforePurchase = activePage
                         )
                     } else {
+                        nutritionSyncSink?.onDailySalePurchaseOutcome(
+                            accountUsername = accountUsernameProvider(),
+                            stateBefore = activePage,
+                            rowBefore = pending.row,
+                            selectedFood = pending.selectedFood,
+                            quantity = pending.quantity,
+                            outcome = null,
+                            isUncertain = false
+                        )
                         applyFailureError(err, defaultMsg = "خطا در ثبت خرید روزفروش")
                     }
                 }
@@ -533,6 +566,7 @@ class DailySaleViewModel(
 
         val probeResult = repository.refreshDate(stateBeforePurchase.dateJalali, stateBeforePurchase)
         probeResult.onSuccess { reload ->
+            nutritionSyncSink?.onDailySaleStateSynced(accountUsernameProvider(), reload.state)
             val recoveredRow = reload.state.rows.firstOrNull { it.meal == targetMeal }
             val wasPurchased = recoveredRow?.status == DailySaleRowStatus.PURCHASED
             _uiState.update { prev ->

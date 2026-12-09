@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.nutrition.NutritionSyncSink
 import com.example.data.logger.AppLogger
 import com.example.data.model.MandatorySurveyException
 import com.example.data.model.MealType
@@ -11,6 +12,8 @@ import com.example.data.model.WeekNavigationDirection
 import com.example.data.model.WeeklyMenu
 import com.example.data.network.CullinanHttpClient
 import com.example.data.repository.MenuRepository
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,10 +27,12 @@ data class SurveyBlockInfo(
 )
 
 class MenuViewModel(
-    private val menuRepository: MenuRepository
+    private val menuRepository: MenuRepository,
+    private val nutritionSyncSink: NutritionSyncSink? = null,
+    private val accountUsernameProvider: () -> String = { "" }
 ) : ViewModel() {
 
-    constructor() : this(MenuRepository())
+    constructor() : this(MenuRepository(), null, { "" })
 
     private val _weeklyMenu = MutableStateFlow<WeeklyMenu?>(null)
     val weeklyMenu: StateFlow<WeeklyMenu?> = _weeklyMenu.asStateFlow()
@@ -113,6 +118,7 @@ class MenuViewModel(
                 _weekOffset.value = 0
                 _hasUnreadMessagesBlocked.value = false
                 _surveyBlockInfo.value = null
+                nutritionSyncSink?.onWeeklyMenuSynced(accountUsernameProvider(), menu, "WEEKLY_INITIAL")
                 AppLogger.logInfo("MenuViewModel", "LoadInitialMenuSuccess", "Loaded week '${menu.weekDateRange}' with credit=${menu.creditValueRials}")
             }.onFailure { error ->
                 when (error) {
@@ -186,6 +192,7 @@ class MenuViewModel(
                 _weeklyMenu.value = updatedMenu
                 _weekOffset.value = newOffset
                 _surveyBlockInfo.value = null
+                nutritionSyncSink?.onWeeklyMenuSynced(accountUsernameProvider(), updatedMenu, "WEEKLY_NAVIGATE")
                 val alert = updatedMenu.alertMessage
                 if (!alert.isNullOrBlank()) {
                     _userFeedback.value = Pair(alert, true)
@@ -243,6 +250,17 @@ class MenuViewModel(
                     _weeklyMenu.value = res.updatedMenu
                 }
                 _userFeedback.value = Pair(res.message, res.isSuccess)
+                nutritionSyncSink?.onWeeklyReserveOutcome(
+                    accountUsername = accountUsernameProvider(),
+                    menuBefore = current,
+                    mealType = mealType,
+                    dayIndex = dayIndex,
+                    foodId = foodId,
+                    selfId = selfId,
+                    isSuccess = res.isSuccess,
+                    updatedMenu = res.updatedMenu,
+                    isUncertain = false
+                )
                 if (!res.isSuccess) {
                     _errorMessage.value = res.message
                     AppLogger.logWarn("MenuViewModel", "ReserveMealRejected", "Server toast (${res.toastType}): ${res.message}", errorCategory = "RESERVE_REJECTED")
@@ -250,6 +268,17 @@ class MenuViewModel(
                     AppLogger.logInfo("MenuViewModel", "ReserveMealSuccess", "Reserved ${mealType.name} day=$dayIndex: ${res.message}")
                 }
             }.onFailure { error ->
+                nutritionSyncSink?.onWeeklyReserveOutcome(
+                    accountUsername = accountUsernameProvider(),
+                    menuBefore = current,
+                    mealType = mealType,
+                    dayIndex = dayIndex,
+                    foodId = foodId,
+                    selfId = selfId,
+                    isSuccess = false,
+                    updatedMenu = null,
+                    isUncertain = isTimeoutThrowable(error)
+                )
                 val msg = com.example.data.network.NetworkErrorMapper.toUserFriendlyMessage(
                     error,
                     "خطا در ارسال درخواست رزرو ${mealType.titlePersian}"
@@ -292,6 +321,15 @@ class MenuViewModel(
                     _weeklyMenu.value = res.updatedMenu
                 }
                 _userFeedback.value = Pair(res.message, res.isSuccess)
+                nutritionSyncSink?.onWeeklyCancelOutcome(
+                    accountUsername = accountUsernameProvider(),
+                    menuBefore = current,
+                    mealType = mealType,
+                    dayIndex = dayIndex,
+                    isSuccess = res.isSuccess,
+                    updatedMenu = res.updatedMenu,
+                    isUncertain = false
+                )
                 if (!res.isSuccess) {
                     _errorMessage.value = res.message
                     AppLogger.logWarn("MenuViewModel", "CancelMealRejected", "Server toast (${res.toastType}): ${res.message}", errorCategory = "CANCEL_REJECTED")
@@ -299,6 +337,15 @@ class MenuViewModel(
                     AppLogger.logInfo("MenuViewModel", "CancelMealSuccess", "Cancelled ${mealType.name} day=$dayIndex: ${res.message}")
                 }
             }.onFailure { error ->
+                nutritionSyncSink?.onWeeklyCancelOutcome(
+                    accountUsername = accountUsernameProvider(),
+                    menuBefore = current,
+                    mealType = mealType,
+                    dayIndex = dayIndex,
+                    isSuccess = false,
+                    updatedMenu = null,
+                    isUncertain = isTimeoutThrowable(error)
+                )
                 val msg = com.example.data.network.NetworkErrorMapper.toUserFriendlyMessage(
                     error,
                     "خطا در ارسال درخواست لغو رزرو ${mealType.titlePersian}"
@@ -352,5 +399,16 @@ class MenuViewModel(
 
     fun clearFeedback() {
         _userFeedback.value = null
+    }
+
+    private fun isTimeoutThrowable(err: Throwable): Boolean {
+        var cursor: Throwable? = err
+        while (cursor != null) {
+            if (cursor is SocketTimeoutException || cursor is InterruptedIOException) {
+                return true
+            }
+            cursor = cursor.cause
+        }
+        return false
     }
 }
