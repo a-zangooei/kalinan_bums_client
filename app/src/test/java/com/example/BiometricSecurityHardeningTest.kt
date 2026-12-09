@@ -13,6 +13,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.UserPreferences
 import com.example.data.model.AppThemeMode
@@ -28,12 +31,15 @@ import com.example.ui.theme.CullinanTheme
 import com.example.ui.viewmodel.AuthViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,6 +51,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -56,6 +63,9 @@ class BiometricSecurityHardeningTest {
 
     private lateinit var context: Application
     private lateinit var server: MockWebServer
+    private lateinit var testSessionMutex: Mutex
+    private lateinit var viewModelStore: ViewModelStore
+    private val vmCounter = AtomicInteger(0)
     private val testDispatcher = UnconfinedTestDispatcher()
 
     private val loginHtml = """
@@ -74,20 +84,52 @@ class BiometricSecurityHardeningTest {
         context.getSharedPreferences("cullinan_ui_prefs", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("test_secure_hardening_prefs", Context.MODE_PRIVATE).edit().clear().commit()
 
+        testSessionMutex = Mutex()
+        viewModelStore = ViewModelStore()
+        CullinanHttpClient.cookieJar.attachPersistentStore(null)
+        CullinanHttpClient.clearLocalSession()
         server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return if (path.contains("Captcha.ashx", ignoreCase = true)) {
+                    MockResponse().setResponseCode(200).setBody("CAPTCHA")
+                } else {
+                    MockResponse().setResponseCode(200).setBody(loginHtml)
+                }
+            }
+        }
         server.start()
         CullinanHttpClient.setCustomBaseUrl(server.url("/").toString().trimEnd('/'))
-        repeat(6) {
-            server.enqueue(MockResponse().setResponseCode(200).setBody(loginHtml))
-        }
     }
 
     @After
     fun tearDown() {
+        viewModelStore.clear()
+        CullinanHttpClient.client.dispatcher.cancelAll()
+        CullinanHttpClient.fallbackClient.dispatcher.cancelAll()
+        CullinanHttpClient.cookieJar.attachPersistentStore(null)
+        CullinanHttpClient.clearLocalSession()
         CullinanHttpClient.resetCustomBaseUrl()
         server.shutdown()
         Dispatchers.resetMain()
     }
+
+    private fun createAuthViewModel(
+        prefs: UserPreferences,
+        canBiometric: Boolean
+    ): AuthViewModel = ViewModelProvider(
+        viewModelStore,
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = AuthViewModel(
+                application = context,
+                authRepository = AuthRepository(sessionMutex = testSessionMutex),
+                userPrefs = prefs,
+                biometricCapabilityChecker = BiometricCapabilityChecker { canBiometric }
+            ) as T
+        }
+    )["biometric_vm_${vmCounter.incrementAndGet()}", AuthViewModel::class.java]
 
     private fun fakeSecureFactory(): UserPreferences.SecurePrefsFactory =
         UserPreferences.SecurePrefsFactory { ctx ->
@@ -234,7 +276,7 @@ class BiometricSecurityHardeningTest {
     @Test
     fun scenario03_cancellingBiometricPromptKeepsPasswordEmptyAndLocked() = runTest {
         val prefs = createPrefs(rememberMe = true, biometricEnabled = true, username = "4031003", password = "PassCancel!1")
-        val vm = AuthViewModel(context, AuthRepository(), prefs, BiometricCapabilityChecker { true })
+        val vm = createAuthViewModel(prefs, canBiometric = true)
 
         assertTrue(vm.requiresBiometricUnlock.value)
         assertEquals("", vm.username.value)
@@ -256,7 +298,7 @@ class BiometricSecurityHardeningTest {
     @Test
     fun scenario04_failedAndRepeatedBiometricAttemptsNeverPopulatePassword() = runTest {
         val prefs = createPrefs(rememberMe = true, biometricEnabled = true, username = "4031004", password = "PassError!2")
-        val vm = AuthViewModel(context, AuthRepository(), prefs, BiometricCapabilityChecker { true })
+        val vm = createAuthViewModel(prefs, canBiometric = true)
 
         repeat(4) { attempt ->
             vm.unlockWithBiometrics(errorAuthenticator("خطای تایید #$attempt"))
@@ -272,7 +314,7 @@ class BiometricSecurityHardeningTest {
     @Test
     fun scenario05_biometricUnavailableWhileLockedFailsClosedAndOffersRecoveryWipe() = runTest {
         val prefs = createPrefs(rememberMe = true, biometricEnabled = true, username = "4031005", password = "PassClosed!3")
-        val vm = AuthViewModel(context, AuthRepository(), prefs, BiometricCapabilityChecker { false })
+        val vm = createAuthViewModel(prefs, canBiometric = false)
 
         // Fail-closed on init
         assertEquals("", vm.username.value)
@@ -306,7 +348,7 @@ class BiometricSecurityHardeningTest {
     @Test
     fun scenario05b_composeUiShowsFailClosedBannerAndSettingsRecoveryControls() = runTest {
         val prefs = createPrefs(rememberMe = true, biometricEnabled = true, username = "4031005ui", password = "SecretUi!5")
-        val vm = AuthViewModel(context, AuthRepository(), prefs, BiometricCapabilityChecker { false })
+        val vm = createAuthViewModel(prefs, canBiometric = false)
 
         composeRule.setContent {
             val username by vm.username.collectAsState()
@@ -401,7 +443,7 @@ class BiometricSecurityHardeningTest {
     fun scenario06_logoutClearsTransientCredentialsAndVisibilityAcrossAllThreeModes() = runTest {
         // Mode A: Remember Me = OFF
         val prefsA = createPrefs(rememberMe = false, biometricEnabled = false)
-        val vmA = AuthViewModel(context, AuthRepository(), prefsA, BiometricCapabilityChecker { true })
+        val vmA = createAuthViewModel(prefsA, canBiometric = true)
         vmA.onUsernameChange("4031006a")
         vmA.onPasswordChange("TempPassA")
         vmA.togglePasswordVisibility()
@@ -415,7 +457,7 @@ class BiometricSecurityHardeningTest {
 
         // Mode B: Remember Me = ON + Biometric Lock = ON
         val prefsB = createPrefs(rememberMe = true, biometricEnabled = true, username = "4031006b", password = "SecretLockB")
-        val vmB = AuthViewModel(context, AuthRepository(), prefsB, BiometricCapabilityChecker { true })
+        val vmB = createAuthViewModel(prefsB, canBiometric = true)
         vmB.unlockWithBiometrics(successAuthenticator())
         vmB.togglePasswordVisibility()
         assertEquals("SecretLockB", vmB.password.value)
@@ -434,7 +476,7 @@ class BiometricSecurityHardeningTest {
 
         // Mode C: Remember Me = ON + Biometric Lock = OFF
         val prefsC = createPrefs(rememberMe = true, biometricEnabled = false, username = "4031006c", password = "SecretOpenC")
-        val vmC = AuthViewModel(context, AuthRepository(), prefsC, BiometricCapabilityChecker { true })
+        val vmC = createAuthViewModel(prefsC, canBiometric = true)
         assertEquals("4031006c", vmC.username.value)
         assertEquals("SecretOpenC", vmC.password.value)
         vmC.togglePasswordVisibility()
@@ -461,7 +503,7 @@ class BiometricSecurityHardeningTest {
     @Test
     fun scenario07_relockAndUnlockResetsPasswordVisibilityToMasked() = runTest {
         val prefs = createPrefs(rememberMe = true, biometricEnabled = true, username = "4031007", password = "VisibleResetPass")
-        val vm = AuthViewModel(context, AuthRepository(), prefs, BiometricCapabilityChecker { true })
+        val vm = createAuthViewModel(prefs, canBiometric = true)
 
         composeRule.setContent {
             val username by vm.username.collectAsState()
@@ -546,7 +588,7 @@ class BiometricSecurityHardeningTest {
     @Test
     fun scenario08_settingsLockToggleImmediatelySyncsWithAuthViewModel() = runTest {
         val prefs = createPrefs(rememberMe = true, biometricEnabled = false, username = "4031008", password = "SyncSecret8")
-        val vm = AuthViewModel(context, AuthRepository(), prefs, BiometricCapabilityChecker { true })
+        val vm = createAuthViewModel(prefs, canBiometric = true)
 
         // Initially unlocked -> auto-filled and password masked
         assertEquals("4031008", vm.username.value)
@@ -586,7 +628,7 @@ class BiometricSecurityHardeningTest {
     @Test
     fun scenario09_disablingRememberMeClearsStorageAcrossAppRestart() = runTest {
         val prefsBefore = createPrefs(rememberMe = true, biometricEnabled = false, username = "4031009", password = "PersistCheck9")
-        val vmBefore = AuthViewModel(context, AuthRepository(), prefsBefore, BiometricCapabilityChecker { true })
+        val vmBefore = createAuthViewModel(prefsBefore, canBiometric = true)
         assertEquals("4031009", vmBefore.username.value)
         assertEquals("PersistCheck9", vmBefore.password.value)
 
@@ -601,7 +643,7 @@ class BiometricSecurityHardeningTest {
 
         // Simulate cold restart with brand new UserPreferences + AuthViewModel instances
         val prefsAfterRestart = UserPreferences(context, fakeSecureFactory())
-        val vmAfterRestart = AuthViewModel(context, AuthRepository(), prefsAfterRestart, BiometricCapabilityChecker { true })
+        val vmAfterRestart = createAuthViewModel(prefsAfterRestart, canBiometric = true)
         assertFalse(vmAfterRestart.rememberMe.value)
         assertEquals("", vmAfterRestart.username.value)
         assertEquals("", vmAfterRestart.password.value)
@@ -616,7 +658,7 @@ class BiometricSecurityHardeningTest {
 
         // Recreate UserPreferences and AuthViewModel as a cold app launch
         val restartedPrefs = UserPreferences(context, fakeSecureFactory())
-        val restartedVm = AuthViewModel(context, AuthRepository(), restartedPrefs, BiometricCapabilityChecker { true })
+        val restartedVm = createAuthViewModel(restartedPrefs, canBiometric = true)
 
         assertTrue(restartedVm.rememberMe.value)
         assertTrue(restartedVm.requiresBiometricUnlock.value)

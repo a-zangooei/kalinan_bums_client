@@ -351,16 +351,28 @@ interface MealTransactionDao {
             val inserted = insertIgnore(tx)
             if (inserted > 0L) inserted else findByIdempotencyKey(tx.clientIdempotencyKey)?.transactionId ?: 0L
         } else {
-            // Preserve original historical actualPaidRials if existing already confirmed a non-null payment
-            // unless the new transaction explicitly carries an updated confirmed value on reconciliation.
-            val mergedActual = tx.actualPaidRials ?: existing.actualPaidRials
-            val mergedName = existing.snapshotFoodName.ifBlank { tx.snapshotFoodName }
-            val mergedPrice = if (existing.announcedPriceRials > 0L) existing.announcedPriceRials else tx.announcedPriceRials
+            val isSameFood = existing.canonicalFoodId == tx.canonicalFoodId
+            val isReopenedFromCancelled = existing.status == NutritionSchemaConstants.TX_CANCELLED &&
+                tx.status != NutritionSchemaConstants.TX_CANCELLED
+            val preserveExistingActual = isSameFood && !isReopenedFromCancelled
+            val mergedActual = tx.actualPaidRials ?: if (preserveExistingActual) existing.actualPaidRials else null
+            val mergedName = if (isSameFood && existing.snapshotFoodName.isNotBlank()) {
+                existing.snapshotFoodName
+            } else {
+                tx.snapshotFoodName.ifBlank { existing.snapshotFoodName }
+            }
+            val mergedPrice = if (!isSameFood || isReopenedFromCancelled || existing.announcedPriceRials <= 0L) {
+                tx.announcedPriceRials
+            } else {
+                existing.announcedPriceRials
+            }
             update(
                 existing.copy(
                     canonicalFoodId = tx.canonicalFoodId,
                     snapshotFoodName = mergedName,
                     snapshotDiningHall = tx.snapshotDiningHall.ifBlank { existing.snapshotDiningHall },
+                    isHalfPortion = tx.isHalfPortion,
+                    quantity = tx.quantity,
                     announcedPriceRials = mergedPrice,
                     actualPaidRials = mergedActual,
                     operationSource = tx.operationSource,

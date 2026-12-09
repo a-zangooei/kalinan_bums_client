@@ -71,6 +71,8 @@ MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3pAPzCnTcX4A3p9w+10PNY5ekRthWl/3mXAN
 
     @After
     fun tearDown() {
+        CullinanHttpClient.client.dispatcher.cancelAll()
+        CullinanHttpClient.fallbackClient.dispatcher.cancelAll()
         CullinanHttpClient.cookieJar.attachPersistentStore(null)
         CullinanHttpClient.clearLocalSession()
         CullinanHttpClient.setCompatibilityMode(false)

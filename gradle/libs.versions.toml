@@ -49,6 +49,7 @@ biometric = "1.1.0"
 profileinstaller = "1.4.1"
 playServicesMlkitTextRecognition = "19.0.2"
 playServicesBase = "18.11.1"
+orgJson = "20240303"
 
 
 [libraries]
@@ -114,6 +115,7 @@ androidx-biometric = { group = "androidx.biometric", name = "biometric", version
 androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 play-services-mlkit-text-recognition = { group = "com.google.android.gms", name = "play-services-mlkit-text-recognition", version.ref = "playServicesMlkitTextRecognition" }
 play-services-base = { group = "com.google.android.gms", name = "play-services-base", version.ref = "playServicesBase" }
+org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 
 
 [plugins]

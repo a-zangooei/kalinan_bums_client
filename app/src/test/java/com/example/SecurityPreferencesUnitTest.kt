@@ -3,6 +3,9 @@ package com.example
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.UserPreferences
 import com.example.data.logger.AppLogger
@@ -11,10 +14,13 @@ import com.example.data.logger.LogLevel
 import com.example.data.logger.LogSanitizer
 import com.example.data.model.AppThemeMode
 import com.example.data.model.LoginPageState
+import com.example.data.network.CullinanHttpClient
 import com.example.data.repository.AuthRepository
+import com.example.data.security.BiometricCapabilityChecker
 import com.example.ui.viewmodel.AuthViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -184,7 +190,9 @@ class SecurityPreferencesUnitTest {
 
         val server = MockWebServer()
         server.start()
-        com.example.data.network.CullinanHttpClient.setCustomBaseUrl(server.url("/").toString().trimEnd('/'))
+        val viewModelStore = ViewModelStore()
+        val testMutex = Mutex()
+        CullinanHttpClient.setCustomBaseUrl(server.url("/").toString().trimEnd('/'))
 
         try {
             // Enqueue login page GET responses
@@ -198,7 +206,18 @@ class SecurityPreferencesUnitTest {
             server.enqueue(MockResponse().setResponseCode(200).setBody(loginHtml))
             server.enqueue(MockResponse().setResponseCode(200).setBody("CAPTCHA"))
 
-            val vm = AuthViewModel(context, AuthRepository(), prefs)
+            val vm = ViewModelProvider(
+                viewModelStore,
+                object : ViewModelProvider.Factory {
+                    @Suppress("UNCHECKED_CAST")
+                    override fun <T : ViewModel> create(modelClass: Class<T>): T = AuthViewModel(
+                        application = context,
+                        authRepository = AuthRepository(sessionMutex = testMutex),
+                        userPrefs = prefs,
+                        biometricCapabilityChecker = BiometricCapabilityChecker { true }
+                    ) as T
+                }
+            )["sec_prefs_vm", AuthViewModel::class.java]
             assertEquals("402888777", vm.username.value)
             assertEquals("PassWord!1", vm.password.value)
 
@@ -213,12 +232,18 @@ class SecurityPreferencesUnitTest {
             vm.onUsernameChange("402888777")
             vm.onPasswordChange("TempPass")
             server.enqueue(MockResponse().setResponseCode(200).setBody(loginHtml))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("CAPTCHA"))
             vm.onLogout()
             assertEquals("", vm.username.value)
             assertEquals("", vm.password.value)
             assertFalse(prefs.hasSavedCredentials())
         } finally {
-            com.example.data.network.CullinanHttpClient.resetCustomBaseUrl()
+            viewModelStore.clear()
+            CullinanHttpClient.client.dispatcher.cancelAll()
+            CullinanHttpClient.fallbackClient.dispatcher.cancelAll()
+            CullinanHttpClient.cookieJar.attachPersistentStore(null)
+            CullinanHttpClient.clearLocalSession()
+            CullinanHttpClient.resetCustomBaseUrl()
             server.shutdown()
         }
     }

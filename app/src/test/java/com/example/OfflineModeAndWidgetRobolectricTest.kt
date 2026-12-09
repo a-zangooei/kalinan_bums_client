@@ -30,7 +30,9 @@ import com.example.widget.TodayMealsWidget
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -284,5 +286,56 @@ class OfflineModeAndWidgetRobolectricTest {
         assertEquals(1, lunchOnlySnap!!.meals.size)
         assertTrue(lunchOnlySnap.meals.single().mealType == MealType.LUNCH)
         assertEquals("کباب تابه ای", lunchOnlySnap.meals.single().foodName)
+    }
+
+    @Test
+    fun widgetSnapshot_handlesNoProfilesAndMissingTodayMenuSafelyOffline() = runBlocking {
+        val prefs = UserPreferences(context).apply {
+            lastActiveNutritionUsername = ""
+            isLocalStudentOnly = false
+        }
+        val emptySnap = TodayMealsWidget.loadTodayWidgetSnapshot(context, db, prefs, "1405/08/16")
+        assertNull(emptySnap)
+
+        val repo = RoomNutritionRepository(db)
+        val sync = NutritionSyncCoordinator(db, null, repo)
+        val otherDayMenu = WeeklyMenu(
+            weekDateRange = "1405/08/16 الی 1405/08/22",
+            studentName = "دانشجو",
+            studentNumber = "4031001",
+            creditText = "100,000 ریال",
+            creditValueRials = 100_000L,
+            days = listOf(
+                DayMenu(
+                    dayIndex = 0,
+                    dayName = "شنبه",
+                    dateJalali = "1405/08/16",
+                    isToday = false,
+                    meals = mapOf(
+                        MealType.LUNCH to listOf(
+                            MealItem(
+                                id = "l",
+                                mealType = MealType.LUNCH,
+                                dayIndex = 0,
+                                foodName = "عدس پلو",
+                                diningHall = "سلف",
+                                priceRials = 100_000L,
+                                priceFormatted = "100,000 ریال",
+                                calories = 500,
+                                status = ReservationStatus.RESERVED,
+                                count = 1,
+                                availableFoodOptions = listOf(FoodOption("l1", "عدس پلو", 100_000L))
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        sync.syncWeeklyMenuSuspending("4031001", otherDayMenu)
+
+        val missingTodaySnap = TodayMealsWidget.loadTodayWidgetSnapshot(context, db, prefs, "1405/08/18")
+        assertNotNull(missingTodaySnap)
+        assertFalse(missingTodaySnap!!.hasCachedTodayMenu)
+        assertTrue(missingTodaySnap.meals.all { it.foodName == null })
     }
 }

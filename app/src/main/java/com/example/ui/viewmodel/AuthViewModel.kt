@@ -27,6 +27,7 @@ import com.example.data.repository.SessionValidationOutcome
 import com.example.data.security.BiometricAuthenticator
 import com.example.data.security.BiometricCapabilityChecker
 import com.example.data.security.BiometricHelper
+import com.example.widget.WidgetUpdateDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -238,6 +239,7 @@ class AuthViewModel(
             studentDisplayName = targetProfile.studentDisplayName,
             lastOnlineSyncAtMs = targetProfile.lastOnlineSyncAtMs
         )
+        WidgetUpdateDispatcher.dispatchUpdate(getApplication())
         AppLogger.logInfo("AuthViewModel", "OfflineModeEntered", "Entered offline nutrition viewer mode")
         return true
     }
@@ -296,6 +298,7 @@ class AuthViewModel(
                     )
                     if (resolvedUser.isNotBlank()) {
                         userPrefs.lastActiveNutritionUsername = resolvedUser
+                        WidgetUpdateDispatcher.dispatchUpdate(getApplication())
                         viewModelScope.launch {
                             runCatching { attachedNutritionRepository?.ensureDefaultTagsSeeded(resolvedUser) }
                         }
@@ -836,6 +839,7 @@ class AuthViewModel(
                 )
                 if (normalizedUser.isNotBlank()) {
                     userPrefs.lastActiveNutritionUsername = normalizedUser
+                    WidgetUpdateDispatcher.dispatchUpdate(getApplication())
                     viewModelScope.launch {
                         runCatching { attachedNutritionRepository?.ensureDefaultTagsSeeded(normalizedUser) }
                     }

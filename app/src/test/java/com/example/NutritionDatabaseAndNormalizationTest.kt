@@ -1,9 +1,12 @@
 package com.example
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import org.json.JSONObject
 import com.example.data.local.nutrition.CullinanDatabase
+import com.example.data.local.nutrition.NutritionMigrations
 import com.example.data.local.nutrition.FoodNormalizationUtil
 import com.example.data.local.nutrition.NutritionSchemaConstants
 import com.example.data.local.nutrition.NutritionSyncCoordinator
@@ -224,6 +227,143 @@ class NutritionDatabaseAndNormalizationTest {
         assertEquals(2, logs.size)
         assertNotNull(logs.firstOrNull { !it.log.wasConsumed && it.log.linkedTransactionId == tx.transactionId })
         assertNotNull(logs.firstOrNull { it.log.wasConsumed && it.log.linkedTransactionId == null && it.food.displayName == "ماکارونی" })
+    }
+
+    @Test
+    fun roomSchema_version1MatchesExportedAssetAndPersistentDbSurvivesRestart(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val schemaStream = javaClass.classLoader?.getResourceAsStream(
+            "com.example.data.local.nutrition.CullinanDatabase/1.json"
+        )
+        assertNotNull("Exported Room v1 schema JSON must exist on test classpath", schemaStream)
+        val schemaJson = schemaStream!!.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val dbObj = JSONObject(schemaJson).getJSONObject("database")
+        val version = dbObj.getInt("version")
+        val identityHash = dbObj.getString("identityHash")
+        val entities = dbObj.getJSONArray("entities")
+        assertEquals(1, version)
+        assertEquals(10, entities.length())
+
+        // Pre-create SQLite database directly from exported 1.json schema DDL to verify exact Room integrity match
+        val dbName = "persistent_restart_verify.db"
+        context.deleteDatabase(dbName)
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { rawDb ->
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                val tableName = entity.getString("tableName")
+                val createSql = entity.getString("createSql").replace("\${TABLE_NAME}", tableName)
+                rawDb.execSQL(createSql)
+                val indices = entity.optJSONArray("indices")
+                if (indices != null) {
+                    for (j in 0 until indices.length()) {
+                        val idxSql = indices.getJSONObject(j)
+                            .getString("createSql")
+                            .replace("\${TABLE_NAME}", tableName)
+                        rawDb.execSQL(idxSql)
+                    }
+                }
+            }
+            rawDb.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)")
+            rawDb.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '$identityHash')")
+            rawDb.version = version
+        }
+
+        val db1 = Room.databaseBuilder(context, CullinanDatabase::class.java, dbName)
+            .addMigrations(*NutritionMigrations.ALL_MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        val repo1 = RoomNutritionRepository(db1)
+        val sync1 = NutritionSyncCoordinator(db1, null, repo1)
+
+        val menuInitial = sampleWeeklyMenu(
+            studentNumber = "4031999",
+            studentName = "دانشجو تست",
+            date = "1405/08/16",
+            foodName = "زرشک پلو با مرغ",
+            priceRials = 180_000L,
+            status = ReservationStatus.RESERVED
+        )
+        sync1.syncWeeklyMenuSuspending("4031999", menuInitial)
+        val foodId = repo1.observeTransactions("4031999").first().single().canonicalFoodId
+        repo1.updateFoodPreference(
+            accountUsername = "4031999",
+            canonicalFoodId = foodId,
+            personalRating = 5,
+            ratingScaleMax = 5,
+            sentiment = NutritionSchemaConstants.SENTIMENT_FAVORITE,
+            isInPersonalList = true,
+            priorityRank = 5,
+            customCategory = "مرغی",
+            personalNote = "یادداشت ماندگار",
+            selectedTagNames = listOf("محبوب")
+        )
+        db1.close()
+
+        // Reopen database cleanly as after app restart and re-sync menu
+        val db2 = Room.databaseBuilder(context, CullinanDatabase::class.java, dbName)
+            .addMigrations(*NutritionMigrations.ALL_MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        val repo2 = RoomNutritionRepository(db2)
+        val sync2 = NutritionSyncCoordinator(db2, null, repo2)
+
+        sync2.syncWeeklyMenuSuspending("4031999", menuInitial)
+
+        val restoredProfile = repo2.observeAllFoodProfiles("4031999").first()
+            .first { it.food.canonicalFoodId == foodId }
+        assertEquals(5, restoredProfile.preference?.personalRating)
+        assertEquals("یادداشت ماندگار", restoredProfile.preference?.personalNote)
+        assertEquals(1, repo2.observeTransactions("4031999").first().size)
+        assertEquals(1, repo2.observeOfferingsForDate("4031999", "1405/08/16").first().size)
+
+        db2.close()
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun cancelAndReReserveDifferentFood_updatesSnapshotFoodNameAndPriceWithoutStaleFields() = runBlocking {
+        val firstMenu = sampleWeeklyMenu(
+            studentNumber = "4031001",
+            studentName = "دانشجو",
+            date = "1405/08/16",
+            foodName = "عدس پلو",
+            priceRials = 120_000L,
+            status = ReservationStatus.RESERVED
+        )
+        sync.syncWeeklyMenuSuspending("4031001", firstMenu)
+
+        val cancelledMenu = sampleWeeklyMenu(
+            studentNumber = "4031001",
+            studentName = "دانشجو",
+            date = "1405/08/16",
+            foodName = "عدس پلو",
+            priceRials = 120_000L,
+            status = ReservationStatus.NOT_RESERVED
+        )
+        sync.syncWeeklyMenuSuspending("4031001", cancelledMenu)
+        val afterCancel = repo.observeTransactions("4031001").first().single()
+        assertEquals(NutritionSchemaConstants.TX_CANCELLED, afterCancel.status)
+        assertEquals(0L, afterCancel.actualPaidRials)
+
+        val secondMenu = sampleWeeklyMenu(
+            studentNumber = "4031001",
+            studentName = "دانشجو",
+            date = "1405/08/16",
+            foodName = "چلوکباب کوبیده",
+            priceRials = 220_000L,
+            status = ReservationStatus.RESERVED
+        )
+        sync.syncWeeklyMenuSuspending("4031001", secondMenu)
+
+        val txList = repo.observeTransactions("4031001").first()
+        assertEquals(1, txList.size)
+        val updatedTx = txList.single()
+        assertEquals(NutritionSchemaConstants.TX_RESERVED, updatedTx.status)
+        assertEquals("چلوکباب کوبیده", updatedTx.snapshotFoodName)
+        assertEquals(220_000L, updatedTx.announcedPriceRials)
+        assertNull(updatedTx.actualPaidRials)
     }
 
     private fun sampleWeeklyMenu(

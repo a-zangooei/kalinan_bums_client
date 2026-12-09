@@ -238,6 +238,9 @@ class NutritionSyncCoordinator(
             )
             val isExplicitFree = meal.priceRials == 0L && meal.priceFormatted.contains("رایگان")
             val candidatePaid = if (isExplicitFree) 0L else null
+            val canReuseExistingPaid = existingWeeklyTx != null &&
+                existingWeeklyTx.canonicalFoodId == food.canonicalFoodId &&
+                existingWeeklyTx.status != NutritionSchemaConstants.TX_CANCELLED
 
             val txId = transactionDao.upsertByIdempotencyKey(
                 MealTransactionEntity(
@@ -250,8 +253,12 @@ class NutritionSyncCoordinator(
                     isHalfPortion = food.isHalfPortion,
                     quantity = meal.count.coerceAtLeast(1),
                     announcedPriceRials = meal.priceRials,
-                    actualPaidRials = existingWeeklyTx?.actualPaidRials ?: candidatePaid,
-                    operationSource = existingWeeklyTx?.operationSource ?: NutritionSchemaConstants.OP_SERVER_SNAPSHOT_DETECTED,
+                    actualPaidRials = if (canReuseExistingPaid) existingWeeklyTx?.actualPaidRials ?: candidatePaid else candidatePaid,
+                    operationSource = if (canReuseExistingPaid) {
+                        existingWeeklyTx?.operationSource ?: NutritionSchemaConstants.OP_SERVER_SNAPSHOT_DETECTED
+                    } else {
+                        NutritionSchemaConstants.OP_SERVER_SNAPSHOT_DETECTED
+                    },
                     status = NutritionSchemaConstants.TX_RESERVED,
                     clientIdempotencyKey = weeklyKey,
                     createdAtMs = existingWeeklyTx?.createdAtMs ?: now,

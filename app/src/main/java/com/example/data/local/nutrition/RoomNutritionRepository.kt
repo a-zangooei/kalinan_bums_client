@@ -382,7 +382,7 @@ class RoomNutritionRepository(
             todayDateJalali = normDate,
             dayNamePersian = FoodBasketDateUtils.persianDayName(normDate),
             isLocalStudentOnly = isLocalStudentOnly,
-            hasCachedTodayMenu = offerings.isNotEmpty() || transactions.isNotEmpty(),
+            hasCachedTodayMenu = offerings.isNotEmpty() || transactions.isNotEmpty() || logs.isNotEmpty(),
             lastSyncedAtMs = offerings.maxOfOrNull { it.offering.lastSyncedAtMs } ?: profile?.lastOnlineSyncAtMs,
             meals = mealSummaries
         )

@@ -315,7 +315,11 @@ class NutritionAssistantViewModel(
         viewModelScope.launch {
             repository.clearAccountData(norm)
             WidgetUpdateDispatcher.dispatchUpdate(getApplication())
-            loadOfflineMenus(accountContext.value.username, 0)
+            if (norm == accountContext.value.username) {
+                _offlineMenuState.value = OfflineMenuUiState()
+            } else {
+                loadOfflineMenus(accountContext.value.username, 0)
+            }
             feedbackMessage.value = "داده‌های محلی حساب $norm پاک‌سازی شد."
         }
     }

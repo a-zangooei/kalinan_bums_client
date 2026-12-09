@@ -14,6 +14,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.captcha.solver.CaptchaFrame
 import com.example.data.captcha.solver.CaptchaResult
@@ -41,6 +44,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -72,6 +76,9 @@ class AuthViewModelAutoCaptchaUnitTest {
 
     private lateinit var context: Application
     private lateinit var server: MockWebServer
+    private lateinit var testSessionMutex: Mutex
+    private lateinit var viewModelStore: ViewModelStore
+    private val vmCounter = AtomicInteger(0)
     private val testDispatcher = UnconfinedTestDispatcher()
     private lateinit var testPublicKeyPem: String
 
@@ -83,6 +90,10 @@ class AuthViewModelAutoCaptchaUnitTest {
         context.getSharedPreferences(UserPreferences.UI_PREFS_NAME, Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("test_auto_captcha_secure_prefs", Context.MODE_PRIVATE).edit().clear().commit()
         AppLogger.clearLogs()
+        testSessionMutex = Mutex()
+        viewModelStore = ViewModelStore()
+        CullinanHttpClient.cookieJar.attachPersistentStore(null)
+        CullinanHttpClient.clearLocalSession()
 
         val keyGen = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }
         val encoded = Base64.encodeToString(keyGen.generateKeyPair().public.encoded, Base64.NO_WRAP)
@@ -95,10 +106,34 @@ class AuthViewModelAutoCaptchaUnitTest {
 
     @After
     fun tearDown() {
+        viewModelStore.clear()
+        CullinanHttpClient.client.dispatcher.cancelAll()
+        CullinanHttpClient.fallbackClient.dispatcher.cancelAll()
+        CullinanHttpClient.cookieJar.attachPersistentStore(null)
+        CullinanHttpClient.clearLocalSession()
         CullinanHttpClient.resetCustomBaseUrl()
         server.shutdown()
         Dispatchers.resetMain()
     }
+
+    private fun createAuthViewModel(
+        prefs: UserPreferences,
+        captchaSolverFactory: () -> CaptchaSolver,
+        ocrModuleAvailabilityChecker: suspend () -> Boolean = { true }
+    ): AuthViewModel = ViewModelProvider(
+        viewModelStore,
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = AuthViewModel(
+                application = context,
+                authRepository = AuthRepository(sessionMutex = testSessionMutex),
+                userPrefs = prefs,
+                biometricCapabilityChecker = BiometricCapabilityChecker { true },
+                captchaSolverFactory = captchaSolverFactory,
+                ocrModuleAvailabilityChecker = ocrModuleAvailabilityChecker
+            ) as T
+        }
+    )["captcha_vm_${vmCounter.incrementAndGet()}", AuthViewModel::class.java]
 
     private fun createPrefs(autoCaptchaEnabled: Boolean? = null): UserPreferences {
         val prefs = UserPreferences(
@@ -149,11 +184,8 @@ class AuthViewModelAutoCaptchaUnitTest {
 
         val factoryCalls = AtomicInteger(0)
         val solveCalls = AtomicInteger(0)
-        val vm = AuthViewModel(
-            application = context,
-            authRepository = AuthRepository(),
-            userPrefs = prefs,
-            biometricCapabilityChecker = BiometricCapabilityChecker { true },
+        val vm = createAuthViewModel(
+            prefs = prefs,
             captchaSolverFactory = {
                 factoryCalls.incrementAndGet()
                 object : CaptchaSolver {
@@ -187,11 +219,8 @@ class AuthViewModelAutoCaptchaUnitTest {
 
         val solveCalls = AtomicInteger(0)
         var loginCallbackInvoked = false
-        val vm = AuthViewModel(
-            application = context,
-            authRepository = AuthRepository(),
-            userPrefs = prefs,
-            biometricCapabilityChecker = BiometricCapabilityChecker { true },
+        val vm = createAuthViewModel(
+            prefs = prefs,
             captchaSolverFactory = {
                 object : CaptchaSolver {
                     override suspend fun solve(imageBytes: ByteArray): CaptchaResult {
@@ -231,11 +260,8 @@ class AuthViewModelAutoCaptchaUnitTest {
 
         val gate = CompletableDeferred<CaptchaResult>()
         val started = CompletableDeferred<Unit>()
-        val vm = AuthViewModel(
-            application = context,
-            authRepository = AuthRepository(),
-            userPrefs = prefs,
-            biometricCapabilityChecker = BiometricCapabilityChecker { true },
+        val vm = createAuthViewModel(
+            prefs = prefs,
             captchaSolverFactory = {
                 object : CaptchaSolver {
                     override suspend fun solve(imageBytes: ByteArray): CaptchaResult {
@@ -274,11 +300,8 @@ class AuthViewModelAutoCaptchaUnitTest {
             )
         )
         val solveCalls = AtomicInteger(0)
-        val vm = AuthViewModel(
-            application = context,
-            authRepository = AuthRepository(),
-            userPrefs = prefs,
-            biometricCapabilityChecker = BiometricCapabilityChecker { true },
+        val vm = createAuthViewModel(
+            prefs = prefs,
             captchaSolverFactory = {
                 object : CaptchaSolver {
                     override suspend fun solve(imageBytes: ByteArray): CaptchaResult {
@@ -319,11 +342,8 @@ class AuthViewModelAutoCaptchaUnitTest {
         var firstWasCancelled = false
         val callIndex = AtomicInteger(0)
 
-        val vm = AuthViewModel(
-            application = context,
-            authRepository = AuthRepository(),
-            userPrefs = prefs,
-            biometricCapabilityChecker = BiometricCapabilityChecker { true },
+        val vm = createAuthViewModel(
+            prefs = prefs,
             captchaSolverFactory = {
                 object : CaptchaSolver {
                     override suspend fun solve(imageBytes: ByteArray): CaptchaResult {
@@ -382,11 +402,8 @@ class AuthViewModelAutoCaptchaUnitTest {
         server.enqueue(binaryCaptchaResponse(imgAfterFail))
 
         val seenImages = CopyOnWriteArrayList<ByteArray>()
-        val vm = AuthViewModel(
-            application = context,
-            authRepository = AuthRepository(),
-            userPrefs = prefs,
-            biometricCapabilityChecker = BiometricCapabilityChecker { true },
+        val vm = createAuthViewModel(
+            prefs = prefs,
             captchaSolverFactory = {
                 object : CaptchaSolver {
                     override suspend fun solve(imageBytes: ByteArray): CaptchaResult {
@@ -429,11 +446,8 @@ class AuthViewModelAutoCaptchaUnitTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody(loginPageHtml()))
         server.enqueue(binaryCaptchaResponse(imgBytes))
 
-        val vm = AuthViewModel(
-            application = context,
-            authRepository = AuthRepository(),
-            userPrefs = prefs,
-            biometricCapabilityChecker = BiometricCapabilityChecker { true },
+        val vm = createAuthViewModel(
+            prefs = prefs,
             captchaSolverFactory = {
                 object : CaptchaSolver {
                     override suspend fun solve(imageBytes: ByteArray): CaptchaResult =
@@ -477,11 +491,8 @@ class AuthViewModelAutoCaptchaUnitTest {
             }
         )
 
-        val vm = AuthViewModel(
-            application = context,
-            authRepository = AuthRepository(),
-            userPrefs = prefs,
-            biometricCapabilityChecker = BiometricCapabilityChecker { true },
+        val vm = createAuthViewModel(
+            prefs = prefs,
             captchaSolverFactory = { solver },
             ocrModuleAvailabilityChecker = { true }
         )
@@ -533,11 +544,8 @@ class AuthViewModelAutoCaptchaUnitTest {
             }
         )
 
-        val vm = AuthViewModel(
-            application = context,
-            authRepository = AuthRepository(),
-            userPrefs = prefs,
-            biometricCapabilityChecker = BiometricCapabilityChecker { true },
+        val vm = createAuthViewModel(
+            prefs = prefs,
             captchaSolverFactory = { solver },
             ocrModuleAvailabilityChecker = { true }
         )
@@ -655,11 +663,8 @@ class AuthViewModelAutoCaptchaUnitTest {
         server.enqueue(binaryCaptchaResponse(imgBytes))
 
         val factoryCalls = AtomicInteger(0)
-        val vm = AuthViewModel(
-            application = context,
-            authRepository = AuthRepository(),
-            userPrefs = prefs,
-            biometricCapabilityChecker = BiometricCapabilityChecker { true },
+        val vm = createAuthViewModel(
+            prefs = prefs,
             captchaSolverFactory = {
                 factoryCalls.incrementAndGet()
                 object : CaptchaSolver {

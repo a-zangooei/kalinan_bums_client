@@ -11,6 +11,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.EncryptedSessionStore
 import com.example.data.local.PersistedSessionMeta
@@ -64,6 +67,8 @@ class PersistentSessionRobolectricTest {
     private lateinit var context: Application
     private lateinit var server: MockWebServer
     private lateinit var testSessionMutex: Mutex
+    private lateinit var viewModelStore: ViewModelStore
+    private val vmCounter = java.util.concurrent.atomic.AtomicInteger(0)
     private val testDispatcher = UnconfinedTestDispatcher()
 
     companion object {
@@ -124,6 +129,7 @@ MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3pAPzCnTcX4A3p9w+10PNY5ekRthWl/3mXAN
         server = MockWebServer()
         server.start()
         testSessionMutex = Mutex()
+        viewModelStore = ViewModelStore()
         CullinanHttpClient.setCompatibilityMode(false)
         CullinanHttpClient.cookieJar.attachPersistentStore(null)
         CullinanHttpClient.clearLocalSession()
@@ -132,6 +138,9 @@ MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3pAPzCnTcX4A3p9w+10PNY5ekRthWl/3mXAN
 
     @After
     fun tearDown() {
+        viewModelStore.clear()
+        CullinanHttpClient.client.dispatcher.cancelAll()
+        CullinanHttpClient.fallbackClient.dispatcher.cancelAll()
         CullinanHttpClient.cookieJar.attachPersistentStore(null)
         CullinanHttpClient.clearLocalSession()
         CullinanHttpClient.setCompatibilityMode(false)
@@ -156,13 +165,19 @@ MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3pAPzCnTcX4A3p9w+10PNY5ekRthWl/3mXAN
         prefs: UserPreferences,
         sessionStore: EncryptedSessionStore,
         canBiometric: Boolean = true
-    ): AuthViewModel = AuthViewModel(
-        application = context,
-        authRepository = AuthRepository(sessionMutex = testSessionMutex),
-        userPrefs = prefs,
-        biometricCapabilityChecker = BiometricCapabilityChecker { canBiometric },
-        sessionStore = sessionStore
-    )
+    ): AuthViewModel = ViewModelProvider(
+        viewModelStore,
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = AuthViewModel(
+                application = context,
+                authRepository = AuthRepository(sessionMutex = testSessionMutex),
+                userPrefs = prefs,
+                biometricCapabilityChecker = BiometricCapabilityChecker { canBiometric },
+                sessionStore = sessionStore
+            ) as T
+        }
+    )["persistent_vm_${vmCounter.incrementAndGet()}", AuthViewModel::class.java]
 
     private fun awaitCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs

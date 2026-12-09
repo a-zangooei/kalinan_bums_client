@@ -120,7 +120,8 @@ android {
     buildConfig = true
   }
   sourceSets {
-    getByName("test").assets.srcDir("$projectDir/schemas")
+    getByName("test").assets.directories.add("$projectDir/schemas")
+    getByName("test").resources.directories.add("$projectDir/schemas")
   }
   testOptions {
     unitTests {
@@ -225,7 +226,7 @@ dependencies {
   robolectricSdk(libs.robolectric.android14)
   testImplementation(libs.mockwebserver)
   testImplementation(libs.androidx.room.testing)
-  testImplementation("org.json:json:20240303")
+  testImplementation(libs.org.json)
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)

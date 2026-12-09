@@ -1,0 +1,1070 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "9938fb22ed8958dfcf59174199430a68",
+    "entities": [
+      {
+        "tableName": "account_profiles",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountUsername` TEXT NOT NULL, `studentDisplayName` TEXT NOT NULL, `lastCreditRials` INTEGER, `lastCreditUpdatedAtMs` INTEGER, `lastOnlineSyncAtMs` INTEGER NOT NULL, PRIMARY KEY(`accountUsername`))",
+        "fields": [
+          {
+            "fieldPath": "accountUsername",
+            "columnName": "accountUsername",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "studentDisplayName",
+            "columnName": "studentDisplayName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastCreditRials",
+            "columnName": "lastCreditRials",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastCreditUpdatedAtMs",
+            "columnName": "lastCreditUpdatedAtMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastOnlineSyncAtMs",
+            "columnName": "lastOnlineSyncAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountUsername"
+          ]
+        }
+      },
+      {
+        "tableName": "foods",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`canonicalFoodId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `normalizedKey` TEXT NOT NULL, `displayName` TEXT NOT NULL, `isHalfPortion` INTEGER NOT NULL, `category` TEXT, `defaultCalories` INTEGER, `createdAtMs` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "canonicalFoodId",
+            "columnName": "canonicalFoodId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "normalizedKey",
+            "columnName": "normalizedKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "displayName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isHalfPortion",
+            "columnName": "isHalfPortion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "defaultCalories",
+            "columnName": "defaultCalories",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "createdAtMs",
+            "columnName": "createdAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "canonicalFoodId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_foods_normalizedKey",
+            "unique": true,
+            "columnNames": [
+              "normalizedKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_foods_normalizedKey` ON `${TABLE_NAME}` (`normalizedKey`)"
+          }
+        ]
+      },
+      {
+        "tableName": "food_server_aliases",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`aliasId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `canonicalFoodId` INTEGER NOT NULL, `sourceType` TEXT NOT NULL, `serverFoodId` TEXT NOT NULL, `rawServerLabel` TEXT NOT NULL, `lastSeenAtMs` INTEGER NOT NULL, FOREIGN KEY(`canonicalFoodId`) REFERENCES `foods`(`canonicalFoodId`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "aliasId",
+            "columnName": "aliasId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canonicalFoodId",
+            "columnName": "canonicalFoodId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceType",
+            "columnName": "sourceType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "serverFoodId",
+            "columnName": "serverFoodId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rawServerLabel",
+            "columnName": "rawServerLabel",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastSeenAtMs",
+            "columnName": "lastSeenAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "aliasId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_food_server_aliases_canonicalFoodId",
+            "unique": false,
+            "columnNames": [
+              "canonicalFoodId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_food_server_aliases_canonicalFoodId` ON `${TABLE_NAME}` (`canonicalFoodId`)"
+          },
+          {
+            "name": "index_food_server_aliases_sourceType_serverFoodId_rawServerLabel",
+            "unique": true,
+            "columnNames": [
+              "sourceType",
+              "serverFoodId",
+              "rawServerLabel"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_food_server_aliases_sourceType_serverFoodId_rawServerLabel` ON `${TABLE_NAME}` (`sourceType`, `serverFoodId`, `rawServerLabel`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "foods",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "canonicalFoodId"
+            ],
+            "referencedColumns": [
+              "canonicalFoodId"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "menu_offerings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`offeringId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `accountUsername` TEXT NOT NULL, `canonicalFoodId` INTEGER NOT NULL, `dateJalali` TEXT NOT NULL, `dayOfWeekIndex` INTEGER NOT NULL, `mealType` TEXT NOT NULL, `diningHallName` TEXT NOT NULL, `serverSelfId` TEXT NOT NULL, `serverFoodId` TEXT NOT NULL, `sourceType` TEXT NOT NULL, `announcedPriceRials` INTEGER NOT NULL, `isFree` INTEGER NOT NULL, `calories` INTEGER, `isAvailable` INTEGER NOT NULL, `serverStatus` TEXT, `isSelectedByUser` INTEGER NOT NULL, `isRemovedFromLatestSync` INTEGER NOT NULL, `lastSyncedAtMs` INTEGER NOT NULL, FOREIGN KEY(`canonicalFoodId`) REFERENCES `foods`(`canonicalFoodId`) ON UPDATE NO ACTION ON DELETE RESTRICT , FOREIGN KEY(`accountUsername`) REFERENCES `account_profiles`(`accountUsername`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "offeringId",
+            "columnName": "offeringId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accountUsername",
+            "columnName": "accountUsername",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canonicalFoodId",
+            "columnName": "canonicalFoodId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dateJalali",
+            "columnName": "dateJalali",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dayOfWeekIndex",
+            "columnName": "dayOfWeekIndex",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mealType",
+            "columnName": "mealType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "diningHallName",
+            "columnName": "diningHallName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "serverSelfId",
+            "columnName": "serverSelfId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "serverFoodId",
+            "columnName": "serverFoodId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceType",
+            "columnName": "sourceType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "announcedPriceRials",
+            "columnName": "announcedPriceRials",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isFree",
+            "columnName": "isFree",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "calories",
+            "columnName": "calories",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "isAvailable",
+            "columnName": "isAvailable",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "serverStatus",
+            "columnName": "serverStatus",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "isSelectedByUser",
+            "columnName": "isSelectedByUser",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isRemovedFromLatestSync",
+            "columnName": "isRemovedFromLatestSync",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastSyncedAtMs",
+            "columnName": "lastSyncedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "offeringId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_menu_offerings_canonicalFoodId",
+            "unique": false,
+            "columnNames": [
+              "canonicalFoodId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_menu_offerings_canonicalFoodId` ON `${TABLE_NAME}` (`canonicalFoodId`)"
+          },
+          {
+            "name": "index_menu_offerings_accountUsername",
+            "unique": false,
+            "columnNames": [
+              "accountUsername"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_menu_offerings_accountUsername` ON `${TABLE_NAME}` (`accountUsername`)"
+          },
+          {
+            "name": "index_menu_offerings_accountUsername_dateJalali_mealType_serverSelfId_canonicalFoodId_sourceType",
+            "unique": true,
+            "columnNames": [
+              "accountUsername",
+              "dateJalali",
+              "mealType",
+              "serverSelfId",
+              "canonicalFoodId",
+              "sourceType"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_menu_offerings_accountUsername_dateJalali_mealType_serverSelfId_canonicalFoodId_sourceType` ON `${TABLE_NAME}` (`accountUsername`, `dateJalali`, `mealType`, `serverSelfId`, `canonicalFoodId`, `sourceType`)"
+          },
+          {
+            "name": "index_menu_offerings_accountUsername_dateJalali_mealType",
+            "unique": false,
+            "columnNames": [
+              "accountUsername",
+              "dateJalali",
+              "mealType"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_menu_offerings_accountUsername_dateJalali_mealType` ON `${TABLE_NAME}` (`accountUsername`, `dateJalali`, `mealType`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "foods",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "canonicalFoodId"
+            ],
+            "referencedColumns": [
+              "canonicalFoodId"
+            ]
+          },
+          {
+            "table": "account_profiles",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "accountUsername"
+            ],
+            "referencedColumns": [
+              "accountUsername"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "meal_transactions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`transactionId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `accountUsername` TEXT NOT NULL, `canonicalFoodId` INTEGER NOT NULL, `snapshotFoodName` TEXT NOT NULL, `snapshotDiningHall` TEXT NOT NULL, `dateJalali` TEXT NOT NULL, `mealType` TEXT NOT NULL, `isHalfPortion` INTEGER NOT NULL, `quantity` INTEGER NOT NULL, `announcedPriceRials` INTEGER NOT NULL, `actualPaidRials` INTEGER, `operationSource` TEXT NOT NULL, `status` TEXT NOT NULL, `serverReferenceId` TEXT, `clientIdempotencyKey` TEXT NOT NULL, `createdAtMs` INTEGER NOT NULL, `updatedAtMs` INTEGER NOT NULL, `reconciledAtMs` INTEGER, FOREIGN KEY(`canonicalFoodId`) REFERENCES `foods`(`canonicalFoodId`) ON UPDATE NO ACTION ON DELETE RESTRICT , FOREIGN KEY(`accountUsername`) REFERENCES `account_profiles`(`accountUsername`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "transactionId",
+            "columnName": "transactionId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accountUsername",
+            "columnName": "accountUsername",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canonicalFoodId",
+            "columnName": "canonicalFoodId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "snapshotFoodName",
+            "columnName": "snapshotFoodName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "snapshotDiningHall",
+            "columnName": "snapshotDiningHall",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dateJalali",
+            "columnName": "dateJalali",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mealType",
+            "columnName": "mealType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isHalfPortion",
+            "columnName": "isHalfPortion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quantity",
+            "columnName": "quantity",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "announcedPriceRials",
+            "columnName": "announcedPriceRials",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "actualPaidRials",
+            "columnName": "actualPaidRials",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "operationSource",
+            "columnName": "operationSource",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "serverReferenceId",
+            "columnName": "serverReferenceId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "clientIdempotencyKey",
+            "columnName": "clientIdempotencyKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtMs",
+            "columnName": "createdAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtMs",
+            "columnName": "updatedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reconciledAtMs",
+            "columnName": "reconciledAtMs",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "transactionId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_meal_transactions_canonicalFoodId",
+            "unique": false,
+            "columnNames": [
+              "canonicalFoodId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_meal_transactions_canonicalFoodId` ON `${TABLE_NAME}` (`canonicalFoodId`)"
+          },
+          {
+            "name": "index_meal_transactions_accountUsername",
+            "unique": false,
+            "columnNames": [
+              "accountUsername"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_meal_transactions_accountUsername` ON `${TABLE_NAME}` (`accountUsername`)"
+          },
+          {
+            "name": "index_meal_transactions_clientIdempotencyKey",
+            "unique": true,
+            "columnNames": [
+              "clientIdempotencyKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_meal_transactions_clientIdempotencyKey` ON `${TABLE_NAME}` (`clientIdempotencyKey`)"
+          },
+          {
+            "name": "index_meal_transactions_accountUsername_dateJalali_mealType_status",
+            "unique": false,
+            "columnNames": [
+              "accountUsername",
+              "dateJalali",
+              "mealType",
+              "status"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_meal_transactions_accountUsername_dateJalali_mealType_status` ON `${TABLE_NAME}` (`accountUsername`, `dateJalali`, `mealType`, `status`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "foods",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "canonicalFoodId"
+            ],
+            "referencedColumns": [
+              "canonicalFoodId"
+            ]
+          },
+          {
+            "table": "account_profiles",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "accountUsername"
+            ],
+            "referencedColumns": [
+              "accountUsername"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "consumption_logs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`consumptionId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `accountUsername` TEXT NOT NULL, `canonicalFoodId` INTEGER NOT NULL, `linkedTransactionId` INTEGER, `consumedDateJalali` TEXT NOT NULL, `mealType` TEXT NOT NULL, `quantity` INTEGER NOT NULL, `wasConsumed` INTEGER NOT NULL, `experienceRating` INTEGER, `note` TEXT, `sourceBadge` TEXT NOT NULL, `loggedAtMs` INTEGER NOT NULL, FOREIGN KEY(`canonicalFoodId`) REFERENCES `foods`(`canonicalFoodId`) ON UPDATE NO ACTION ON DELETE RESTRICT , FOREIGN KEY(`accountUsername`) REFERENCES `account_profiles`(`accountUsername`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`linkedTransactionId`) REFERENCES `meal_transactions`(`transactionId`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "fields": [
+          {
+            "fieldPath": "consumptionId",
+            "columnName": "consumptionId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accountUsername",
+            "columnName": "accountUsername",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canonicalFoodId",
+            "columnName": "canonicalFoodId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "linkedTransactionId",
+            "columnName": "linkedTransactionId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "consumedDateJalali",
+            "columnName": "consumedDateJalali",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mealType",
+            "columnName": "mealType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quantity",
+            "columnName": "quantity",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "wasConsumed",
+            "columnName": "wasConsumed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "experienceRating",
+            "columnName": "experienceRating",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "note",
+            "columnName": "note",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sourceBadge",
+            "columnName": "sourceBadge",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "loggedAtMs",
+            "columnName": "loggedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "consumptionId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_consumption_logs_canonicalFoodId",
+            "unique": false,
+            "columnNames": [
+              "canonicalFoodId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_consumption_logs_canonicalFoodId` ON `${TABLE_NAME}` (`canonicalFoodId`)"
+          },
+          {
+            "name": "index_consumption_logs_accountUsername",
+            "unique": false,
+            "columnNames": [
+              "accountUsername"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_consumption_logs_accountUsername` ON `${TABLE_NAME}` (`accountUsername`)"
+          },
+          {
+            "name": "index_consumption_logs_linkedTransactionId",
+            "unique": false,
+            "columnNames": [
+              "linkedTransactionId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_consumption_logs_linkedTransactionId` ON `${TABLE_NAME}` (`linkedTransactionId`)"
+          },
+          {
+            "name": "index_consumption_logs_accountUsername_consumedDateJalali_mealType",
+            "unique": false,
+            "columnNames": [
+              "accountUsername",
+              "consumedDateJalali",
+              "mealType"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_consumption_logs_accountUsername_consumedDateJalali_mealType` ON `${TABLE_NAME}` (`accountUsername`, `consumedDateJalali`, `mealType`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "foods",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "canonicalFoodId"
+            ],
+            "referencedColumns": [
+              "canonicalFoodId"
+            ]
+          },
+          {
+            "table": "account_profiles",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "accountUsername"
+            ],
+            "referencedColumns": [
+              "accountUsername"
+            ]
+          },
+          {
+            "table": "meal_transactions",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "linkedTransactionId"
+            ],
+            "referencedColumns": [
+              "transactionId"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "food_preferences",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`preferenceId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `accountUsername` TEXT NOT NULL, `canonicalFoodId` INTEGER NOT NULL, `personalRating` INTEGER, `ratingScaleMax` INTEGER NOT NULL, `sentiment` TEXT NOT NULL, `isInPersonalList` INTEGER NOT NULL, `priorityRank` INTEGER NOT NULL, `customCategory` TEXT, `personalNote` TEXT, `updatedAtMs` INTEGER NOT NULL, FOREIGN KEY(`canonicalFoodId`) REFERENCES `foods`(`canonicalFoodId`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`accountUsername`) REFERENCES `account_profiles`(`accountUsername`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "preferenceId",
+            "columnName": "preferenceId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accountUsername",
+            "columnName": "accountUsername",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canonicalFoodId",
+            "columnName": "canonicalFoodId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "personalRating",
+            "columnName": "personalRating",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "ratingScaleMax",
+            "columnName": "ratingScaleMax",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sentiment",
+            "columnName": "sentiment",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isInPersonalList",
+            "columnName": "isInPersonalList",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "priorityRank",
+            "columnName": "priorityRank",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "customCategory",
+            "columnName": "customCategory",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "personalNote",
+            "columnName": "personalNote",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "updatedAtMs",
+            "columnName": "updatedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "preferenceId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_food_preferences_canonicalFoodId",
+            "unique": false,
+            "columnNames": [
+              "canonicalFoodId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_food_preferences_canonicalFoodId` ON `${TABLE_NAME}` (`canonicalFoodId`)"
+          },
+          {
+            "name": "index_food_preferences_accountUsername",
+            "unique": false,
+            "columnNames": [
+              "accountUsername"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_food_preferences_accountUsername` ON `${TABLE_NAME}` (`accountUsername`)"
+          },
+          {
+            "name": "index_food_preferences_accountUsername_canonicalFoodId",
+            "unique": true,
+            "columnNames": [
+              "accountUsername",
+              "canonicalFoodId"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_food_preferences_accountUsername_canonicalFoodId` ON `${TABLE_NAME}` (`accountUsername`, `canonicalFoodId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "foods",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "canonicalFoodId"
+            ],
+            "referencedColumns": [
+              "canonicalFoodId"
+            ]
+          },
+          {
+            "table": "account_profiles",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "accountUsername"
+            ],
+            "referencedColumns": [
+              "accountUsername"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "food_tags",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`tagId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `accountUsername` TEXT NOT NULL, `name` TEXT NOT NULL, `isSystemTag` INTEGER NOT NULL, `colorToken` TEXT, FOREIGN KEY(`accountUsername`) REFERENCES `account_profiles`(`accountUsername`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "tagId",
+            "columnName": "tagId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accountUsername",
+            "columnName": "accountUsername",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isSystemTag",
+            "columnName": "isSystemTag",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "colorToken",
+            "columnName": "colorToken",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "tagId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_food_tags_accountUsername",
+            "unique": false,
+            "columnNames": [
+              "accountUsername"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_food_tags_accountUsername` ON `${TABLE_NAME}` (`accountUsername`)"
+          },
+          {
+            "name": "index_food_tags_accountUsername_name",
+            "unique": true,
+            "columnNames": [
+              "accountUsername",
+              "name"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_food_tags_accountUsername_name` ON `${TABLE_NAME}` (`accountUsername`, `name`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "account_profiles",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "accountUsername"
+            ],
+            "referencedColumns": [
+              "accountUsername"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "food_preference_tags",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`preferenceId` INTEGER NOT NULL, `tagId` INTEGER NOT NULL, PRIMARY KEY(`preferenceId`, `tagId`), FOREIGN KEY(`preferenceId`) REFERENCES `food_preferences`(`preferenceId`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`tagId`) REFERENCES `food_tags`(`tagId`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "preferenceId",
+            "columnName": "preferenceId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tagId",
+            "columnName": "tagId",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "preferenceId",
+            "tagId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_food_preference_tags_preferenceId",
+            "unique": false,
+            "columnNames": [
+              "preferenceId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_food_preference_tags_preferenceId` ON `${TABLE_NAME}` (`preferenceId`)"
+          },
+          {
+            "name": "index_food_preference_tags_tagId",
+            "unique": false,
+            "columnNames": [
+              "tagId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_food_preference_tags_tagId` ON `${TABLE_NAME}` (`tagId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "food_preferences",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "preferenceId"
+            ],
+            "referencedColumns": [
+              "preferenceId"
+            ]
+          },
+          {
+            "table": "food_tags",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "tagId"
+            ],
+            "referencedColumns": [
+              "tagId"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "sync_metadata",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountUsername` TEXT NOT NULL, `scopeKey` TEXT NOT NULL, `lastSyncedAtMs` INTEGER NOT NULL, `lastOutcome` TEXT NOT NULL, `itemCount` INTEGER NOT NULL, `staleAfterMs` INTEGER NOT NULL, PRIMARY KEY(`accountUsername`, `scopeKey`), FOREIGN KEY(`accountUsername`) REFERENCES `account_profiles`(`accountUsername`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "accountUsername",
+            "columnName": "accountUsername",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "scopeKey",
+            "columnName": "scopeKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastSyncedAtMs",
+            "columnName": "lastSyncedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastOutcome",
+            "columnName": "lastOutcome",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "itemCount",
+            "columnName": "itemCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "staleAfterMs",
+            "columnName": "staleAfterMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountUsername",
+            "scopeKey"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_sync_metadata_accountUsername",
+            "unique": false,
+            "columnNames": [
+              "accountUsername"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sync_metadata_accountUsername` ON `${TABLE_NAME}` (`accountUsername`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "account_profiles",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "accountUsername"
+            ],
+            "referencedColumns": [
+              "accountUsername"
+            ]
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '9938fb22ed8958dfcf59174199430a68')"
+    ]
+  }
+}
