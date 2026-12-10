@@ -29,7 +29,7 @@ class SurveyWebViewSslCompatibilityTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun policy_allowsSslProceedOnlyWhenCompatibilityActiveAndPortalHttpsHostMatches() {
+    fun policy_allowsSslProceedOnlyWhenCompatibilityActiveAndUniversityDomainMatches() {
         assertTrue(
             SurveyWebViewSecurityPolicy.shouldProceedOnSslError(
                 isCompatibilityModeActive = true,
@@ -42,6 +42,20 @@ class SurveyWebViewSslCompatibilityTest {
                 isCompatibilityModeActive = true,
                 portalHost = "jeton.bums.ac.ir",
                 errorUrl = "HTTPS://JETON.BUMS.AC.IR:443/Survey/Survey_Answer.aspx?id=12"
+            )
+        )
+        assertTrue(
+            SurveyWebViewSecurityPolicy.shouldProceedOnSslError(
+                isCompatibilityModeActive = true,
+                portalHost = "jeton.bums.ac.ir",
+                errorUrl = "https://survey.bums.ac.ir/Survey/Survey_Answer.aspx"
+            )
+        )
+        assertTrue(
+            SurveyWebViewSecurityPolicy.shouldProceedOnSslError(
+                isCompatibilityModeActive = true,
+                portalHost = "jeton.bums.ac.ir",
+                errorUrl = "https://sub.jeton.bums.ac.ir/Survey/Survey_Answer.aspx"
             )
         )
     }
@@ -66,6 +80,13 @@ class SurveyWebViewSslCompatibilityTest {
             SurveyWebViewSecurityPolicy.shouldBlockScreenOnSslError(
                 isCompatibilityModeActive = false,
                 portalHost = "jeton.bums.ac.ir",
+                errorUrl = "https://survey.bums.ac.ir/Survey_Answer.aspx"
+            )
+        )
+        assertTrue(
+            SurveyWebViewSecurityPolicy.shouldBlockScreenOnSslError(
+                isCompatibilityModeActive = false,
+                portalHost = "jeton.bums.ac.ir",
                 errorUrl = null
             )
         )
@@ -76,7 +97,8 @@ class SurveyWebViewSslCompatibilityTest {
         val spoofedOrExternalUrls = listOf(
             "https://evil.com/Survey_Answer.aspx",
             "https://jeton.bums.ac.ir.evil.com/Survey_Answer.aspx",
-            "https://sub.jeton.bums.ac.ir/Survey_Answer.aspx",
+            "https://fakebums.ac.ir/Survey_Answer.aspx",
+            "https://user:pass@jeton.bums.ac.ir/Survey_Answer.aspx",
             "http://jeton.bums.ac.ir/Survey_Answer.aspx",
             "javascript:alert(1)",
             "file:///data/local/tmp/x.html",
@@ -106,7 +128,7 @@ class SurveyWebViewSslCompatibilityTest {
     }
 
     @Test
-    fun policy_validatesSurveyUrlAndNavigationSchemes() {
+    fun policy_validatesSurveyUrlAndEnforcesHttpsNavigationAndSubresources() {
         val base = "https://jeton.bums.ac.ir"
         val fallback = "https://jeton.bums.ac.ir/Survey/Survey_Answer.aspx"
 
@@ -114,6 +136,22 @@ class SurveyWebViewSslCompatibilityTest {
             "https://jeton.bums.ac.ir/Survey/Survey_Answer.aspx?id=5",
             SurveyWebViewSecurityPolicy.resolveSafeSurveyUrl(
                 rawSurveyUrl = "https://jeton.bums.ac.ir/Survey/Survey_Answer.aspx?id=5",
+                fallbackUrl = fallback,
+                basePortalUrl = base
+            )
+        )
+        assertEquals(
+            "https://survey.bums.ac.ir/Form?id=9",
+            SurveyWebViewSecurityPolicy.resolveSafeSurveyUrl(
+                rawSurveyUrl = "https://survey.bums.ac.ir/Form?id=9",
+                fallbackUrl = fallback,
+                basePortalUrl = base
+            )
+        )
+        assertEquals(
+            fallback,
+            SurveyWebViewSecurityPolicy.resolveSafeSurveyUrl(
+                rawSurveyUrl = "http://jeton.bums.ac.ir/Survey/Survey_Answer.aspx",
                 fallbackUrl = fallback,
                 basePortalUrl = base
             )
@@ -136,10 +174,17 @@ class SurveyWebViewSslCompatibilityTest {
         )
 
         assertTrue(SurveyWebViewSecurityPolicy.isAllowedWebScheme("https://jeton.bums.ac.ir/x"))
-        assertTrue(SurveyWebViewSecurityPolicy.isAllowedWebScheme("http://127.0.0.1:8080/x"))
+        assertFalse(SurveyWebViewSecurityPolicy.isAllowedWebScheme("http://127.0.0.1:8080/x"))
+        assertFalse(SurveyWebViewSecurityPolicy.isAllowedWebScheme("http://jeton.bums.ac.ir/x"))
+        assertFalse(SurveyWebViewSecurityPolicy.isAllowedWebScheme("https://user@jeton.bums.ac.ir/x"))
         assertFalse(SurveyWebViewSecurityPolicy.isAllowedWebScheme("javascript:void(0)"))
         assertFalse(SurveyWebViewSecurityPolicy.isAllowedWebScheme("file:///etc/hosts"))
         assertFalse(SurveyWebViewSecurityPolicy.isAllowedWebScheme("intent://scan/#Intent;end"))
+
+        assertTrue(SurveyWebViewSecurityPolicy.isBlockedSubresourceScheme("http"))
+        assertTrue(SurveyWebViewSecurityPolicy.isBlockedSubresourceScheme("file"))
+        assertTrue(SurveyWebViewSecurityPolicy.isBlockedSubresourceScheme("content"))
+        assertFalse(SurveyWebViewSecurityPolicy.isBlockedSubresourceScheme("https"))
     }
 
     @Test

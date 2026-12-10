@@ -132,7 +132,7 @@ class MockWebServerSecurityUnitTest {
         // Verify fallback client is initialized properly
         val fallbackClient = com.example.data.network.CullinanHttpClient.fallbackClient
         assertTrue(fallbackClient.followRedirects)
-        assertTrue(fallbackClient.followSslRedirects)
+        assertFalse(fallbackClient.followSslRedirects)
 
         // Reset to default
         com.example.data.network.CullinanHttpClient.setCompatibilityMode(false)

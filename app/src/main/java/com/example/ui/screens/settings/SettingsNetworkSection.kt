@@ -147,7 +147,7 @@ internal fun NetworkStatusSection(
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "به‌صورت پیش‌فرض خاموش است و هرگز خودکار فعال نمی‌شود. تنها در صورت بروز خطای گواهی سرور دانشگاه آن را دستی روشن کنید.",
+                        text = "در حالت عادی تنها گواهی‌های سیستمی پذیرفته می‌شوند و گواهی‌های دستی یا کاربر مسدودند. حالت سازگاری فقط با تایید دستی و محدود به دامنه و زیردامنه‌های دانشگاه فعال می‌شود.",
                         fontSize = 10.sp,
                         lineHeight = 16.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

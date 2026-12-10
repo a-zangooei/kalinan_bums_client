@@ -1,6 +1,7 @@
 package com.example.data.network
 
 import android.util.Log
+import android.webkit.CookieManager
 import com.example.data.logger.AppLogger
 import com.example.data.logger.AspNetDiagnostics
 import com.example.data.logger.HttpDiagnostics
@@ -12,6 +13,7 @@ import com.example.data.logger.SnapshotDiagnostics
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.ConnectionSpec
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -19,13 +21,25 @@ import okhttp3.Request
 import okhttp3.Response
 import okio.Buffer
 import java.io.IOException
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URLDecoder
+import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
+import java.util.WeakHashMap
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManager
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509ExtendedTrustManager
 import javax.net.ssl.X509TrustManager
 
 object CullinanHttpClient {
@@ -68,6 +82,14 @@ object CullinanHttpClient {
     fun clearLocalSession() {
         masterPageTracker.clear("clear_local_session")
         cookieJar.clear()
+        try {
+            CookieManager.getInstance()?.apply {
+                removeSessionCookies(null)
+                flush()
+            }
+        } catch (_: Throwable) {
+            // Safe no-op in pure JVM tests or devices without WebView provider
+        }
     }
 
     const val DEFAULT_USER_AGENT =
@@ -90,38 +112,87 @@ object CullinanHttpClient {
         }
     }
 
+    private val httpsEnforcementInterceptor: Interceptor by lazy {
+        Interceptor { chain ->
+            val req = chain.request()
+            if (!PortalSecurityPolicy.isSafeHttpUrlForClient(req.url, customBaseUrl)) {
+                val reason = if (PortalSecurityPolicy.hasEmbeddedCredentials(req.url)) {
+                    "URL with embedded credentials blocked by security policy"
+                } else {
+                    "Cleartext HTTP communication blocked by security policy for host=${req.url.host}"
+                }
+                AppLogger.logWarn(
+                    component = "CullinanHttpClient",
+                    operation = "UnsafeUrlBlocked",
+                    message = reason,
+                    errorCategory = "TLS_POLICY_BLOCKED"
+                )
+                throw SSLHandshakeException(reason)
+            }
+            chain.proceed(req)
+        }
+    }
+
     private val standardClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .cookieJar(cookieJar)
+            .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.CLEARTEXT))
+            .followSslRedirects(false)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
+            .addInterceptor(httpsEnforcementInterceptor)
             .addInterceptor(userAgentInterceptor)
             .addInterceptor(loggingInterceptor)
+            .addNetworkInterceptor(httpsEnforcementInterceptor)
             .build()
+    }
+
+    private val platformTrustManager: X509TrustManager by lazy {
+        standardClient.x509TrustManager ?: run {
+            val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            factory.init(null as KeyStore?)
+            factory.trustManagers.filterIsInstance<X509TrustManager>().first()
+        }
     }
 
     internal val fallbackClient: OkHttpClient by lazy {
         try {
-            val permissiveTrustManager = object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-            }
+            val trackedSocketHosts = TrackedSocketHosts()
+            val scopedTrustManager = ScopedCompatibilityTrustManager(
+                delegate = platformTrustManager,
+                trackedSocketHosts = trackedSocketHosts,
+                baseUrlProvider = { BASE_URL }
+            )
 
             val sslContext = SSLContext.getInstance("TLS").apply {
-                init(null, arrayOf<TrustManager>(permissiveTrustManager), SecureRandom())
+                init(null, arrayOf<TrustManager>(scopedTrustManager), SecureRandom())
+            }
+            val trackingSocketFactory = HostTrackingSSLSocketFactory(
+                delegate = sslContext.socketFactory,
+                trackedSocketHosts = trackedSocketHosts
+            )
+            val scopedHostnameVerifier = HostnameVerifier { hostname, session ->
+                if (PortalSecurityPolicy.isCompatibilityHostAllowed(hostname, BASE_URL)) {
+                    true
+                } else {
+                    standardClient.hostnameVerifier.verify(hostname, session)
+                }
             }
 
             OkHttpClient.Builder()
                 .cookieJar(cookieJar)
-                .sslSocketFactory(sslContext.socketFactory, permissiveTrustManager)
-                .hostnameVerifier { _, _ -> true }
+                .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.CLEARTEXT))
+                .followSslRedirects(false)
+                .sslSocketFactory(trackingSocketFactory, scopedTrustManager)
+                .hostnameVerifier(scopedHostnameVerifier)
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(20, TimeUnit.SECONDS)
                 .writeTimeout(20, TimeUnit.SECONDS)
+                .addInterceptor(httpsEnforcementInterceptor)
                 .addInterceptor(userAgentInterceptor)
                 .addInterceptor(loggingInterceptor)
+                .addNetworkInterceptor(httpsEnforcementInterceptor)
                 .build()
         } catch (e: Exception) {
             Log.e(TAG, "Fallback client init error", e)
@@ -131,6 +202,117 @@ object CullinanHttpClient {
 
     val client: OkHttpClient
         get() = if (_isCompatibilityModeActive.value) fallbackClient else standardClient
+
+    private class TrackedSocketHosts {
+        private val lock = Any()
+        private val hostBySocket = WeakHashMap<Socket, String>()
+
+        fun record(socket: Socket, host: String?) {
+            if (host.isNullOrBlank()) return
+            synchronized(lock) {
+                hostBySocket[socket] = host
+            }
+        }
+
+        fun resolveHost(socket: Socket?): String? {
+            if (socket == null) return null
+            val recorded = synchronized(lock) { hostBySocket[socket] }
+            if (!recorded.isNullOrBlank()) return recorded
+            if (socket is SSLSocket) {
+                val peerHost = runCatching { socket.handshakeSession?.peerHost }.getOrNull()
+                if (!peerHost.isNullOrBlank()) return peerHost
+            }
+            return (socket.remoteSocketAddress as? InetSocketAddress)?.hostString
+        }
+    }
+
+    private class HostTrackingSSLSocketFactory(
+        private val delegate: SSLSocketFactory,
+        private val trackedSocketHosts: TrackedSocketHosts
+    ) : SSLSocketFactory() {
+        override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
+        override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
+
+        override fun createSocket(s: Socket?, host: String?, port: Int, autoClose: Boolean): Socket {
+            val socket = delegate.createSocket(s, host, port, autoClose)
+            trackedSocketHosts.record(socket, host)
+            return socket
+        }
+
+        override fun createSocket(host: String?, port: Int): Socket {
+            val socket = delegate.createSocket(host, port)
+            trackedSocketHosts.record(socket, host)
+            return socket
+        }
+
+        override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket {
+            val socket = delegate.createSocket(host, port, localHost, localPort)
+            trackedSocketHosts.record(socket, host)
+            return socket
+        }
+
+        override fun createSocket(host: InetAddress?, port: Int): Socket {
+            val socket = delegate.createSocket(host, port)
+            trackedSocketHosts.record(socket, host?.hostName)
+            return socket
+        }
+
+        override fun createSocket(address: InetAddress?, port: Int, localAddress: InetAddress?, localPort: Int): Socket {
+            val socket = delegate.createSocket(address, port, localAddress, localPort)
+            trackedSocketHosts.record(socket, address?.hostName)
+            return socket
+        }
+    }
+
+    private class ScopedCompatibilityTrustManager(
+        private val delegate: X509TrustManager,
+        private val trackedSocketHosts: TrackedSocketHosts,
+        private val baseUrlProvider: () -> String
+    ) : X509ExtendedTrustManager() {
+
+        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+            delegate.checkClientTrusted(chain, authType)
+        }
+
+        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?, socket: Socket?) {
+            val ext = delegate as? X509ExtendedTrustManager
+            if (ext != null) ext.checkClientTrusted(chain, authType, socket)
+            else delegate.checkClientTrusted(chain, authType)
+        }
+
+        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?, engine: SSLEngine?) {
+            val ext = delegate as? X509ExtendedTrustManager
+            if (ext != null) ext.checkClientTrusted(chain, authType, engine)
+            else delegate.checkClientTrusted(chain, authType)
+        }
+
+        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+            // Fail-closed when no host context is provided.
+            delegate.checkServerTrusted(chain, authType)
+        }
+
+        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?, socket: Socket?) {
+            val host = trackedSocketHosts.resolveHost(socket)
+            if (!chain.isNullOrEmpty() && PortalSecurityPolicy.isCompatibilityHostAllowed(host, baseUrlProvider())) {
+                return
+            }
+            val ext = delegate as? X509ExtendedTrustManager
+            if (ext != null) ext.checkServerTrusted(chain, authType, socket)
+            else delegate.checkServerTrusted(chain, authType)
+        }
+
+        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?, engine: SSLEngine?) {
+            val host = engine?.peerHost ?: runCatching { engine?.handshakeSession?.peerHost }.getOrNull()
+            if (!chain.isNullOrEmpty() && PortalSecurityPolicy.isCompatibilityHostAllowed(host, baseUrlProvider())) {
+                return
+            }
+            val ext = delegate as? X509ExtendedTrustManager
+            if (ext != null) ext.checkServerTrusted(chain, authType, engine)
+            else delegate.checkServerTrusted(chain, authType)
+        }
+
+        override fun getAcceptedIssuers(): Array<X509Certificate> = delegate.acceptedIssuers
+    }
 
     private val loggingInterceptor: Interceptor by lazy {
         Interceptor { chain ->

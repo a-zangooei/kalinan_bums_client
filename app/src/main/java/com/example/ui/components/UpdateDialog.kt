@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.AppUpdateInfo
+import com.example.data.network.PortalSecurityPolicy
 import com.example.ui.theme.CullinanTheme
 import com.example.ui.theme.StatusAvailableBlue
 import com.example.ui.theme.StatusAvailableBlueBg
@@ -286,6 +287,14 @@ fun UpdateDialog(
                         // Stacked Full-Width Action Buttons with Clear Separation
                         Button(
                             onClick = {
+                                if (!PortalSecurityPolicy.isTrustedGitHubDownloadUrl(updateInfo.downloadUrl)) {
+                                    Toast.makeText(
+                                        context,
+                                        "نشانی دانلود به‌روزرسانی نامعتبر یا غیرایمن است.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    return@Button
+                                }
                                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(updateInfo.downloadUrl)).apply {
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
                                 }

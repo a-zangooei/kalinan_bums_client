@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -13,6 +14,8 @@ import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -83,6 +86,7 @@ import com.example.ui.components.PersianRtlLayout
 import com.example.ui.theme.CullinanTheme
 import com.example.ui.theme.TealPrimary
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.io.ByteArrayInputStream
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -148,6 +152,7 @@ fun SurveyWebViewScreen(
     DisposableEffect(webViewController) {
         onDispose {
             mainHandler.removeCallbacksAndMessages(null)
+            clearWebViewSessionCookiesSafely()
             webViewController.releaseCurrent()
         }
     }
@@ -181,7 +186,7 @@ fun SurveyWebViewScreen(
                 isPageLoading = true
                 pageProgress = 0
             } else {
-                syncSessionCookiesToWebView(effectiveUrl)
+                syncSessionCookiesToWebView(effectiveUrl, portalHost)
                 webViewController.reloadIfActive()
             }
         },
@@ -193,7 +198,7 @@ fun SurveyWebViewScreen(
                     .fillMaxSize()
                     .testTag("survey_webview_container"),
                 factory = { ctx ->
-                    syncSessionCookiesToWebView(effectiveUrl)
+                    syncSessionCookiesToWebView(effectiveUrl, portalHost)
                     val webView = try {
                         WebView(ctx)
                     } catch (e: Exception) {
@@ -234,6 +239,21 @@ fun SurveyWebViewScreen(
                         settings.domStorageEnabled = true
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
+                        @Suppress("DEPRECATION")
+                        settings.allowFileAccessFromFileURLs = false
+                        @Suppress("DEPRECATION")
+                        settings.allowUniversalAccessFromFileURLs = false
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        @Suppress("DEPRECATION")
+                        settings.saveFormData = false
+                        @Suppress("DEPRECATION")
+                        settings.savePassword = false
+                        settings.setGeolocationEnabled(false)
+                        settings.setSupportMultipleWindows(false)
+                        settings.javaScriptCanOpenWindowsAutomatically = false
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            settings.safeBrowsingEnabled = true
+                        }
                         settings.builtInZoomControls = true
                         settings.displayZoomControls = false
                         settings.loadWithOverviewMode = true
@@ -252,6 +272,23 @@ fun SurveyWebViewScreen(
                         }
 
                         webViewClient = object : WebViewClient() {
+                            override fun shouldInterceptRequest(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): WebResourceResponse? {
+                                val reqUrl = request?.url
+                                if (reqUrl != null &&
+                                    SurveyWebViewSecurityPolicy.isBlockedSubresourceScheme(reqUrl.scheme)
+                                ) {
+                                    return WebResourceResponse(
+                                        "text/plain",
+                                        "utf-8",
+                                        ByteArrayInputStream(ByteArray(0))
+                                    )
+                                }
+                                return super.shouldInterceptRequest(view, request)
+                            }
+
                             override fun shouldOverrideUrlLoading(
                                 view: WebView?,
                                 request: WebResourceRequest?
@@ -266,7 +303,7 @@ fun SurveyWebViewScreen(
                                     AppLogger.logWarn(
                                         component = "SurveyWebView",
                                         operation = "UnsafeSchemeBlocked",
-                                        message = "Blocked non-web scheme navigation in SurveyWebView: ${dest.scheme}",
+                                        message = "Blocked non-HTTPS or unsafe scheme navigation in SurveyWebView: ${dest.scheme}",
                                         errorCategory = "WEBVIEW_SCHEME_BLOCKED"
                                     )
                                     return true
@@ -543,7 +580,7 @@ internal fun SurveyWebViewScreenContent(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "حالت سازگاری غیرامن SSL فعال است؛ مرورگر داخلی بدون نیاز به ورود مجدد، خطای گواهی دامنه سامانه را موقتاً می‌پذیرد.",
+                                text = "حالت سازگاری غیرامن SSL فعال است؛ مرورگر داخلی بدون نیاز به ورود مجدد، خطای گواهی دامنه سامانه و زیردامنه‌های دانشگاه را موقتاً می‌پذیرد.",
                                 fontSize = 11.sp,
                                 lineHeight = 17.sp,
                                 fontWeight = FontWeight.Medium,
@@ -647,18 +684,22 @@ internal fun SurveyWebViewScreenContent(
     }
 }
 
-private fun syncSessionCookiesToWebView(targetUrl: String) {
+private fun syncSessionCookiesToWebView(targetUrl: String, portalHost: String) {
     try {
         val httpUrl = targetUrl.toHttpUrlOrNull() ?: return
+        if (!httpUrl.scheme.equals("https", ignoreCase = true) ||
+            !SurveyWebViewSecurityPolicy.isPortalHost(targetUrl, portalHost)
+        ) {
+            return
+        }
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
         val cookies = CullinanHttpClient.cookieJar.getCookiesForUrl(httpUrl)
-        val portSuffix = if (httpUrl.port != 80 && httpUrl.port != 443) ":${httpUrl.port}" else ""
-        val origin = "${httpUrl.scheme}://${httpUrl.host}$portSuffix"
+        val portSuffix = if (httpUrl.port != 443) ":${httpUrl.port}" else ""
+        val origin = "https://${httpUrl.host}$portSuffix"
         for (cookie in cookies) {
             val attr = buildString {
-                append("${cookie.name}=${cookie.value}; path=${cookie.path}")
-                if (cookie.secure) append("; Secure")
+                append("${cookie.name}=${cookie.value}; path=${cookie.path}; Secure")
                 if (cookie.httpOnly) append("; HttpOnly")
             }
             cookieManager.setCookie(origin, attr)
@@ -672,6 +713,17 @@ private fun syncSessionCookiesToWebView(targetUrl: String) {
             throwable = e,
             errorCategory = "COOKIE_SYNC_WARN"
         )
+    }
+}
+
+private fun clearWebViewSessionCookiesSafely() {
+    try {
+        CookieManager.getInstance()?.apply {
+            removeSessionCookies(null)
+            flush()
+        }
+    } catch (_: Throwable) {
+        // Safe no-op in tests or environments without WebView
     }
 }
 

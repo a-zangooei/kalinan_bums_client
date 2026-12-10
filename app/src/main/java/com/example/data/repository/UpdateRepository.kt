@@ -3,18 +3,18 @@ package com.example.data.repository
 import com.example.BuildConfig
 import com.example.data.logger.AppLogger
 import com.example.data.model.AppUpdateInfo
+import com.example.data.network.PortalSecurityPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionSpec
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLHandshakeException
 
 class UpdateRepository(
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
-        .build(),
+    private val client: OkHttpClient = defaultUpdateClient(),
     private val githubOwner: String = GITHUB_OWNER,
     private val githubRepo: String = GITHUB_REPO,
     private val releasesApiUrl: String? = null,
@@ -26,6 +26,24 @@ class UpdateRepository(
         val GITHUB_REPO: String = BuildConfig.UPDATE_GITHUB_REPO.ifBlank { "kalinan_bums_client" }
         val RELEASES_API_URL: String = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
         val FALLBACK_RELEASE_WEB_URL: String = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
+
+        internal fun defaultUpdateClient(): OkHttpClient {
+            return OkHttpClient.Builder()
+                .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
+                .followSslRedirects(false)
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .addInterceptor { chain ->
+                    val reqUrl = chain.request().url.toString()
+                    if (!PortalSecurityPolicy.isTrustedGitHubApiUrl(reqUrl) &&
+                        !PortalSecurityPolicy.isTrustedGitHubDownloadUrl(reqUrl)
+                    ) {
+                        throw SSLHandshakeException("Untrusted update endpoint blocked by security policy")
+                    }
+                    chain.proceed(chain.request())
+                }
+                .build()
+        }
     }
 
     suspend fun checkForUpdate(
@@ -41,8 +59,30 @@ class UpdateRepository(
 
         val effectiveApiUrl = releasesApiUrl?.trim().takeUnless { it.isNullOrBlank() }
             ?: "https://api.github.com/repos/$effectiveOwner/$effectiveRepo/releases/latest"
-        val effectiveFallbackWebUrl = fallbackReleaseWebUrl?.trim().takeUnless { it.isNullOrBlank() }
-            ?: "https://github.com/$effectiveOwner/$effectiveRepo/releases/latest"
+        val isTrustedApiUrl = PortalSecurityPolicy.isTrustedGitHubApiUrl(effectiveApiUrl) ||
+            (!releasesApiUrl.isNullOrBlank() && PortalSecurityPolicy.isLoopbackHttpOverride(effectiveApiUrl))
+        if (!isTrustedApiUrl) {
+            AppLogger.logWarn(
+                component = "UpdateRepository",
+                operation = "UntrustedUpdateApiBlocked",
+                message = "Blocked non-HTTPS or non-GitHub update API URL",
+                flowId = flowId,
+                errorCategory = "UPDATE_URL_BLOCKED"
+            )
+            return@withContext Result.failure(Exception("نشانی بررسی به‌روزرسانی نامعتبر است"))
+        }
+
+        val candidateFallback = fallbackReleaseWebUrl?.trim().takeUnless { it.isNullOrBlank() }
+        val defaultSafeFallback = "https://github.com/$effectiveOwner/$effectiveRepo/releases/latest"
+        val effectiveFallbackWebUrl = if (candidateFallback != null &&
+            PortalSecurityPolicy.isTrustedGitHubDownloadUrl(candidateFallback)
+        ) {
+            candidateFallback
+        } else if (PortalSecurityPolicy.isTrustedGitHubDownloadUrl(defaultSafeFallback)) {
+            defaultSafeFallback
+        } else {
+            FALLBACK_RELEASE_WEB_URL
+        }
         val cleanCurrentVersion = currentVersionName.trim().removePrefix("v").removePrefix("V")
 
         AppLogger.logInfo(
@@ -123,6 +163,16 @@ class UpdateRepository(
                     val assetName = asset.optString("name", "")
                     val assetUrl = asset.optString("browser_download_url", "").trim()
                     if (assetName.endsWith(".apk", ignoreCase = true) && assetUrl.isNotEmpty()) {
+                        if (!PortalSecurityPolicy.isTrustedGitHubDownloadUrl(assetUrl)) {
+                            AppLogger.logWarn(
+                                component = "UpdateRepository",
+                                operation = "UntrustedUpdateAssetUrlBlocked",
+                                message = "Skipped APK asset URL with untrusted scheme or host",
+                                flowId = flowId,
+                                errorCategory = "UPDATE_URL_BLOCKED"
+                            )
+                            continue
+                        }
                         if (firstApkUrl == null) {
                             firstApkUrl = assetUrl
                         }

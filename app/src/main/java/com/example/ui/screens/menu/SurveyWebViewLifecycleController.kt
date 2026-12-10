@@ -107,6 +107,9 @@ internal fun defaultReleaseWebView(webView: WebView) {
     val performRelease = {
         runCatching { webView.stopLoading() }
         runCatching { webView.onPause() }
+        runCatching { webView.clearFormData() }
+        runCatching { webView.clearHistory() }
+        runCatching { webView.clearCache(true) }
         runCatching { webView.webChromeClient = null }
         runCatching { webView.webViewClient = InertWebViewClient }
         runCatching { (webView.parent as? ViewGroup)?.removeView(webView) }

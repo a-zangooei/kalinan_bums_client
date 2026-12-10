@@ -1,5 +1,6 @@
 package com.example.ui.screens.menu
 
+import com.example.data.network.PortalSecurityPolicy
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal object SurveyWebViewSecurityPolicy {
@@ -12,10 +13,11 @@ internal object SurveyWebViewSecurityPolicy {
         val trimmed = rawSurveyUrl.trim()
         if (trimmed.isBlank()) return fallbackUrl
         val candidate = trimmed.toHttpUrlOrNull() ?: return fallbackUrl
-        val baseHost = basePortalUrl.toHttpUrlOrNull()?.host ?: return fallbackUrl
-        val isHttpOrHttps = candidate.scheme.equals("https", ignoreCase = true) ||
-            candidate.scheme.equals("http", ignoreCase = true)
-        return if (isHttpOrHttps && candidate.host.equals(baseHost, ignoreCase = true)) {
+        if (PortalSecurityPolicy.hasEmbeddedCredentials(candidate)) return fallbackUrl
+        if (!candidate.scheme.equals("https", ignoreCase = true)) return fallbackUrl
+
+        val baseHost = PortalSecurityPolicy.extractPortalHost(basePortalUrl)
+        return if (PortalSecurityPolicy.isUniversityOrPortalHost(candidate.host, baseHost)) {
             candidate.toString()
         } else {
             fallbackUrl
@@ -25,7 +27,8 @@ internal object SurveyWebViewSecurityPolicy {
     fun isPortalHost(url: String?, portalHost: String): Boolean {
         if (url.isNullOrBlank() || portalHost.isBlank()) return false
         val parsed = url.toHttpUrlOrNull() ?: return false
-        return parsed.host.equals(portalHost, ignoreCase = true)
+        if (PortalSecurityPolicy.hasEmbeddedCredentials(parsed)) return false
+        return PortalSecurityPolicy.isUniversityOrPortalHost(parsed.host, portalHost)
     }
 
     fun shouldProceedOnSslError(
@@ -36,8 +39,9 @@ internal object SurveyWebViewSecurityPolicy {
         if (!isCompatibilityModeActive) return false
         if (portalHost.isBlank() || errorUrl.isNullOrBlank()) return false
         val parsed = errorUrl.toHttpUrlOrNull() ?: return false
+        if (PortalSecurityPolicy.hasEmbeddedCredentials(parsed)) return false
         return parsed.scheme.equals("https", ignoreCase = true) &&
-            parsed.host.equals(portalHost, ignoreCase = true)
+            PortalSecurityPolicy.isUniversityOrPortalHost(parsed.host, portalHost)
     }
 
     fun shouldBlockScreenOnSslError(
@@ -54,7 +58,17 @@ internal object SurveyWebViewSecurityPolicy {
     fun isAllowedWebScheme(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val parsed = url.toHttpUrlOrNull() ?: return false
-        return parsed.scheme.equals("https", ignoreCase = true) ||
-            parsed.scheme.equals("http", ignoreCase = true)
+        if (PortalSecurityPolicy.hasEmbeddedCredentials(parsed)) return false
+        return parsed.scheme.equals("https", ignoreCase = true)
+    }
+
+    fun isBlockedSubresourceScheme(scheme: String?): Boolean {
+        val normalized = scheme?.trim()?.lowercase() ?: return true
+        return normalized == "http" ||
+            normalized == "file" ||
+            normalized == "content" ||
+            normalized == "ftp" ||
+            normalized == "jar" ||
+            normalized == "javascript"
     }
 }

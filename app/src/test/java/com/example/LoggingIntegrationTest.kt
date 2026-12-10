@@ -27,10 +27,12 @@ class LoggingIntegrationTest {
         AppLogger.currentMinLogLevel = com.example.data.logger.LogLevel.DEBUG
         server = MockWebServer()
         server.start()
+        CullinanHttpClient.setCustomBaseUrl(server.url("/").toString().trimEnd('/'))
     }
 
     @After
     fun tearDown() {
+        CullinanHttpClient.resetCustomBaseUrl()
         server.shutdown()
     }
 

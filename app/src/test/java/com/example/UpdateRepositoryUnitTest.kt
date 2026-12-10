@@ -115,11 +115,11 @@ class UpdateRepositoryUnitTest {
               "assets": [
                 {
                   "name": "Kalinan-v1.2.0-debug.apk",
-                  "browser_download_url": "https://example.com/debug.apk"
+                  "browser_download_url": "https://github.com/a-zangooei/kalinan_bums_client/releases/download/v1.2.0/Kalinan-v1.2.0-debug.apk"
                 },
                 {
                   "name": "Kalinan-v1.2.0-release.apk",
-                  "browser_download_url": "https://example.com/Kalinan-v1.2.0-release.apk"
+                  "browser_download_url": "https://github.com/a-zangooei/kalinan_bums_client/releases/download/v1.2.0/Kalinan-v1.2.0-release.apk"
                 }
               ]
             }
@@ -138,8 +138,43 @@ class UpdateRepositoryUnitTest {
         assertTrue(info.isUpdateAvailable)
         assertEquals("1.2.0", info.latestVersionName)
         assertEquals("1.0.0", info.currentVersionName)
-        assertEquals("https://example.com/Kalinan-v1.2.0-release.apk", info.downloadUrl)
+        assertEquals(
+            "https://github.com/a-zangooei/kalinan_bums_client/releases/download/v1.2.0/Kalinan-v1.2.0-release.apk",
+            info.downloadUrl
+        )
         assertTrue(info.changelogSnippet.contains("بهبود تشخیص کد امنیتی"))
+    }
+
+    @Test
+    fun testCheckForUpdateRejectsUntrustedHttpOrNonGithubAssetUrlsAndFallsBackSafely() = runTest {
+        val releaseJson = """
+            {
+              "tag_name": "v1.2.1",
+              "published_at": "2026-11-21T10:00:00Z",
+              "body": "• ارتقای امنیت",
+              "assets": [
+                {
+                  "name": "Kalinan-release-http.apk",
+                  "browser_download_url": "http://github.com/a-zangooei/kalinan_bums_client/releases/download/v1.2.1/bad.apk"
+                },
+                {
+                  "name": "Kalinan-release-spoof.apk",
+                  "browser_download_url": "https://evil.com/Kalinan-v1.2.1-release.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody(releaseJson))
+
+        val repo = UpdateRepository(
+            client = OkHttpClient(),
+            releasesApiUrl = mockWebServer.url("/repos/a-zangooei/kalinan_bums_client/releases/latest").toString()
+        )
+
+        val result = repo.checkForUpdate(currentVersionName = "1.0.0")
+        assertTrue(result.isSuccess)
+        val info = result.getOrThrow()
+        assertEquals(UpdateRepository.FALLBACK_RELEASE_WEB_URL, info.downloadUrl)
     }
 
     @Test
