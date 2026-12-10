@@ -82,7 +82,7 @@ private data class AccountContext(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class NutritionAssistantViewModel(
+class NutritionAssistantViewModel @JvmOverloads constructor(
     application: Application,
     private val database: CullinanDatabase = CullinanDatabase.getInstance(application),
     private val repository: RoomNutritionRepository = RoomNutritionRepository(database),

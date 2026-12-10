@@ -39,4 +39,9 @@
     public <init>();
 }
 
+# Preserve ViewModel constructors invoked via reflection by ViewModelProvider / SavedStateViewModelFactory
+-keepclassmembers class * extends androidx.lifecycle.ViewModel {
+    public <init>(...);
+}
+
 

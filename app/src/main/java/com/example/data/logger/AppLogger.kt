@@ -61,6 +61,9 @@ object AppLogger {
     @Volatile
     private var crashHandlerInstalled = false
 
+    @Volatile
+    private var initialDiskLoadStarted = false
+
     // Strictly generate genuine ISO-8601 UTC timestamp with millisecond precision
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
         timeZone = TimeZone.getTimeZone("UTC")
@@ -69,10 +72,12 @@ object AppLogger {
     var currentMinLogLevel: LogLevel = LogLevel.DEBUG
 
     fun init(context: Context) {
+        val appContext = context.applicationContext ?: context
+        var shouldLoadHistory = false
         synchronized(lock) {
             if (logTextFile == null) {
                 try {
-                    val baseLogDir = File(context.filesDir, "logs")
+                    val baseLogDir = File(appContext.filesDir, "logs")
                     if (!baseLogDir.exists()) baseLogDir.mkdirs()
                     logDir = baseLogDir
 
@@ -89,34 +94,35 @@ object AppLogger {
                     snapshotsIndexFile = File(snapDir, "index.jsonl").apply {
                         if (!exists()) createNewFile()
                     }
-
+                } catch (t: Throwable) {
+                    Log.e(TAG, "Initialization failed", t)
+                }
+            }
+            if (logTextFile != null && !initialDiskLoadStarted) {
+                initialDiskLoadStarted = true
+                shouldLoadHistory = true
+            }
+        }
+        if (shouldLoadHistory) {
+            scope.launch {
+                synchronized(lock) {
                     loadInitialMemoryLogs()
                     loadInitialSnapshots()
-                } catch (e: Exception) {
-                    Log.e(TAG, "Initialization failed", e)
                 }
             }
         }
     }
 
     /**
-     * Installs an idempotent global UncaughtExceptionHandler that synchronously persists
-     * full fatal crash diagnostics to disk before delegating to the default handler.
+     * Installs an idempotent global UncaughtExceptionHandler (backed by EmergencyCrashStore)
+     * that synchronously persists full fatal crash diagnostics to disk before delegating.
      */
     fun installCrashHandler(context: Context) {
         init(context)
+        EmergencyCrashStore.installEarlyCrashHandler(context)
         if (crashHandlerInstalled) return
         synchronized(lock) {
             if (crashHandlerInstalled) return
-            val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
-            Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-                try {
-                    logCrash(thread.name, throwable)
-                } catch (_: Throwable) {
-                    // Never block default crash reporting
-                }
-                previousHandler?.uncaughtException(thread, throwable)
-            }
             crashHandlerInstalled = true
             logInfo("AppLogger", "CrashHandlerInstalled", "Global uncaught exception handler installed")
         }
@@ -136,12 +142,12 @@ object AppLogger {
         try {
             if (textFile != null && textFile.exists()) {
                 val lines = textFile.readLines()
-                memoryLogList.clear()
+                val loadedText = mutableListOf<String>()
                 val chunk = StringBuilder()
                 for (line in lines) {
                     if (line.isBlank()) {
                         if (chunk.isNotBlank()) {
-                            memoryLogList.add(chunk.toString().trim())
+                            loadedText.add(chunk.toString().trim())
                             chunk.clear()
                         }
                     } else {
@@ -149,24 +155,27 @@ object AppLogger {
                     }
                 }
                 if (chunk.isNotBlank()) {
-                    memoryLogList.add(chunk.toString().trim())
+                    loadedText.add(chunk.toString().trim())
                 }
-                while (memoryLogList.size > MAX_MEMORY_ENTRIES) {
-                    memoryLogList.removeAt(0)
-                }
+                val combined = (loadedText + memoryLogList).takeLast(MAX_MEMORY_ENTRIES)
+                memoryLogList.clear()
+                memoryLogList.addAll(combined)
                 _recentLogs.value = memoryLogList.toList()
             }
 
             if (jsonFile != null && jsonFile.exists()) {
-                memoryEntryList.clear()
+                val loadedEntries = mutableListOf<LogEntry>()
                 val jsonLines = jsonFile.readLines().takeLast(MAX_MEMORY_ENTRIES)
                 for (line in jsonLines) {
-                    parseJsonlToEntry(line)?.let { memoryEntryList.add(it) }
+                    parseJsonlToEntry(line)?.let { loadedEntries.add(it) }
                 }
+                val combinedEntries = (loadedEntries + memoryEntryList).takeLast(MAX_MEMORY_ENTRIES)
+                memoryEntryList.clear()
+                memoryEntryList.addAll(combinedEntries)
                 _recentEntries.value = memoryEntryList.toList()
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to read initial logs from file", e)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to read initial logs from file", t)
         }
     }
 
@@ -174,8 +183,8 @@ object AppLogger {
         val snapDir = snapshotsDir ?: return
         val indexFile = snapshotsIndexFile ?: return
         try {
-            memorySnapshotList.clear()
-            var maxSeq = 0
+            val loadedSnapshots = mutableListOf<PageSnapshotRecord>()
+            var maxSeq = snapshotSequence.get()
             if (indexFile.exists()) {
                 val indexLines = indexFile.readLines().takeLast(MAX_SNAPSHOT_COUNT)
                 for (line in indexLines) {
@@ -189,7 +198,7 @@ object AppLogger {
                         val file = File(snapDir, fileName)
                         if (file.exists()) {
                             val raw = file.readText(Charsets.UTF_8)
-                            memorySnapshotList.add(
+                            loadedSnapshots.add(
                                 PageSnapshotRecord(
                                     sequence = seq,
                                     fileName = fileName,
@@ -206,14 +215,19 @@ object AppLogger {
                                 )
                             )
                         }
-                    } catch (_: Exception) {
+                    } catch (_: Throwable) {
                     }
                 }
             }
+            val existingNames = loadedSnapshots.mapTo(HashSet()) { it.fileName }
+            val merged = (loadedSnapshots + memorySnapshotList.filter { !existingNames.contains(it.fileName) })
+                .takeLast(MAX_SNAPSHOT_COUNT)
+            memorySnapshotList.clear()
+            memorySnapshotList.addAll(merged)
             snapshotSequence.set(maxSeq)
             _pageSnapshots.value = memorySnapshotList.toList()
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to load snapshots", e)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to load snapshots", t)
         }
     }
 
@@ -364,9 +378,9 @@ object AppLogger {
                     writeLinesToDiskSync(humanReadableText, jsonlLine)
                 }
             }
-        } catch (e: Exception) {
+        } catch (t: Throwable) {
             // Failure isolation: Logging failure must never throw into business logic
-            Log.e(TAG, "Logging failed safely", e)
+            Log.e(TAG, "Logging failed safely", t)
         }
     }
 
@@ -381,8 +395,8 @@ object AppLogger {
                     file.appendText("$jsonlLine\n", Charsets.UTF_8)
                     checkAndPruneFile(file)
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to write log to disk", e)
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed to write log to disk", t)
             }
         }
     }
@@ -828,7 +842,8 @@ object AppLogger {
         destFile: File,
         appVersion: String = "unknown",
         versionCode: Int = 0,
-        sslCompatibilityActive: Boolean = false
+        sslCompatibilityActive: Boolean = false,
+        emergencyCrashText: String? = null
     ): Boolean {
         return try {
             destFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
@@ -847,6 +862,7 @@ object AppLogger {
                 appendLine("Device: ${Build.MANUFACTURER ?: "JVM"} ${Build.MODEL ?: "Test"} (SDK ${Build.VERSION.SDK_INT})")
                 appendLine("SSLCompatibilityMode: $sslCompatibilityActive")
                 appendLine("SnapshotsCount: ${snapshotsCopy.size}")
+                appendLine("HasEmergencyCrashReport: ${!emergencyCrashText.isNullOrBlank()}")
                 appendLine()
                 appendLine("--- Step-by-Step Captured Server Responses (Uncensored) ---")
                 for (s in snapshotsCopy) {
@@ -858,6 +874,12 @@ object AppLogger {
                 zos.putNextEntry(ZipEntry("manifest.txt"))
                 zos.write(manifest.toByteArray(Charsets.UTF_8))
                 zos.closeEntry()
+
+                if (!emergencyCrashText.isNullOrBlank()) {
+                    zos.putNextEntry(ZipEntry("emergency_last_crash.txt"))
+                    zos.write(emergencyCrashText.toByteArray(Charsets.UTF_8))
+                    zos.closeEntry()
+                }
 
                 zos.putNextEntry(ZipEntry("cullinan_events.log"))
                 zos.write(logsText.toByteArray(Charsets.UTF_8))
@@ -879,8 +901,8 @@ object AppLogger {
                 }
             }
             true
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to export diagnostics zip", e)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to export diagnostics zip", t)
             false
         }
     }

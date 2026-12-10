@@ -35,39 +35,78 @@ class UserPreferences @VisibleForTesting internal constructor(
         }
     }
 
+    private val appContext: Context = context.applicationContext ?: context
     private val uiPrefs: SharedPreferences =
-        context.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
 
-    private val securePrefs: SharedPreferences?
-    val isEncryptionAvailable: Boolean
+    private val cryptoLock = Any()
+
+    @Volatile
+    private var securePrefs: SharedPreferences?
+
+    @Volatile
+    var isEncryptionAvailable: Boolean
+        private set
+
     val encryptionFailureReason: String?
 
     init {
-        var createdPrefs: SharedPreferences? = null
-        var failureReason: String? = null
-        try {
-            createdPrefs = securePrefsFactory.create(context)
-        } catch (e: Exception) {
-            failureReason = e.message ?: e.javaClass.simpleName
+        val result = EncryptedPrefsRecovery.createWithRecovery(
+            context = appContext,
+            component = "UserPreferences",
+            prefsName = ENCRYPTED_PREFS_NAME,
+            allowKeyStoreAliasReset = securePrefsFactory === DefaultSecurePrefsFactory,
+            allEncryptedPrefsNames = listOf(
+                ENCRYPTED_PREFS_NAME,
+                EncryptedSessionStore.ENCRYPTED_SESSION_PREFS_NAME
+            ),
+            createBlock = { ctx -> securePrefsFactory.create(ctx) }
+        )
+
+        securePrefs = result.prefs
+        isEncryptionAvailable = result.prefs != null
+        encryptionFailureReason = result.failureReason
+        if (result.failureThrowable != null) {
             AppLogger.logWarn(
                 component = "UserPreferences",
                 operation = "EncryptedPrefsUnavailable",
-                message = "EncryptedSharedPreferences initialization failed (${e.javaClass.simpleName}); credential storage disabled",
-                throwable = e
+                message = "EncryptedSharedPreferences initialization failed (${result.failureThrowable.javaClass.simpleName}); credential storage disabled",
+                throwable = result.failureThrowable
             )
         }
 
-        securePrefs = createdPrefs
-        isEncryptionAvailable = createdPrefs != null
-        encryptionFailureReason = failureReason
+        migrateLegacyAndUiPreferences(appContext)
+    }
 
-        migrateLegacyAndUiPreferences(context)
+    private inline fun <T> runCryptoSafe(
+        operation: String,
+        defaultValue: T,
+        block: (SharedPreferences) -> T
+    ): T {
+        val enc = securePrefs ?: return defaultValue
+        return synchronized(cryptoLock) {
+            val activeEnc = securePrefs ?: return@synchronized defaultValue
+            try {
+                block(activeEnc)
+            } catch (t: Throwable) {
+                AppLogger.logWarn(
+                    component = "UserPreferences",
+                    operation = "EncryptedPrefsRuntimeFailure",
+                    message = "Encrypted preferences $operation failed (${t.javaClass.simpleName}); disabling and purging unreadable store",
+                    throwable = t
+                )
+                securePrefs = null
+                isEncryptionAvailable = false
+                EncryptedPrefsRecovery.deleteSharedPrefsSafely(appContext, ENCRYPTED_PREFS_NAME)
+                defaultValue
+            }
+        }
     }
 
     private fun migrateLegacyAndUiPreferences(context: Context) {
         try {
             // 1. Preserve non-sensitive UI preferences previously kept in encrypted prefs
-            securePrefs?.let { enc ->
+            runCryptoSafe("migrateUiPrefsFromEncrypted", Unit) { enc ->
                 if (!uiPrefs.contains(KEY_THEME_MODE) && enc.contains(KEY_THEME_MODE)) {
                     val existingTheme = enc.getString(KEY_THEME_MODE, AppThemeMode.SYSTEM.name)
                     uiPrefs.edit().putString(KEY_THEME_MODE, existingTheme).apply()
@@ -93,14 +132,16 @@ class UserPreferences @VisibleForTesting internal constructor(
                 val legacyPass = legacyPrefs.getString(KEY_PASSWORD, "") ?: ""
                 val legacyRem = legacyPrefs.getBoolean(KEY_REMEMBER_ME, false)
 
-                if (securePrefs != null && legacyRem && legacyUser.isNotEmpty() && !securePrefs.contains(KEY_USERNAME)) {
-                    securePrefs.edit()
-                        .putString(KEY_USERNAME, legacyUser)
-                        .putString(KEY_PASSWORD, legacyPass)
-                        .putBoolean(KEY_REMEMBER_ME, true)
-                        .putInt(KEY_MIGRATION_VERSION, CURRENT_MIGRATION_VERSION)
-                        .apply()
-                    AppLogger.logInfo("UserPreferences", "LegacyMigration", "Migrated legacy saved credentials to MasterKey AES256_GCM store")
+                runCryptoSafe("migrateLegacyCredentials", Unit) { enc ->
+                    if (legacyRem && legacyUser.isNotEmpty() && !enc.contains(KEY_USERNAME)) {
+                        enc.edit()
+                            .putString(KEY_USERNAME, legacyUser)
+                            .putString(KEY_PASSWORD, legacyPass)
+                            .putBoolean(KEY_REMEMBER_ME, true)
+                            .putInt(KEY_MIGRATION_VERSION, CURRENT_MIGRATION_VERSION)
+                            .apply()
+                        AppLogger.logInfo("UserPreferences", "LegacyMigration", "Migrated legacy saved credentials to MasterKey AES256_GCM store")
+                    }
                 }
 
                 // Always purge legacy plaintext store so credentials cannot remain unencrypted
@@ -108,7 +149,7 @@ class UserPreferences @VisibleForTesting internal constructor(
             }
 
             // 3. Enforce invariant: if rememberMe is false, ensure no credentials linger in securePrefs
-            securePrefs?.let { enc ->
+            runCryptoSafe("enforceCredentialInvariant", Unit) { enc ->
                 val rem = enc.getBoolean(KEY_REMEMBER_ME, false)
                 if (!rem && (enc.contains(KEY_USERNAME) || enc.contains(KEY_PASSWORD))) {
                     enc.edit()
@@ -121,40 +162,41 @@ class UserPreferences @VisibleForTesting internal constructor(
                     enc.edit().putInt(KEY_MIGRATION_VERSION, CURRENT_MIGRATION_VERSION).apply()
                 }
             }
-        } catch (e: Exception) {
-            AppLogger.logWarn("UserPreferences", "LegacyMigration", "Preferences migration check failed: ${e.message}", e)
+        } catch (t: Throwable) {
+            AppLogger.logWarn("UserPreferences", "LegacyMigration", "Preferences migration check failed: ${t.message}", t)
         }
     }
 
     var savedUsername: String
-        get() {
-            val enc = securePrefs ?: return ""
-            if (!enc.getBoolean(KEY_REMEMBER_ME, false)) return ""
-            return enc.getString(KEY_USERNAME, "") ?: ""
+        get() = runCryptoSafe("getSavedUsername", "") { enc ->
+            if (!enc.getBoolean(KEY_REMEMBER_ME, false)) return@runCryptoSafe ""
+            enc.getString(KEY_USERNAME, "") ?: ""
         }
         set(value) {
-            val enc = securePrefs ?: return
-            if (!enc.getBoolean(KEY_REMEMBER_ME, false)) return
-            enc.edit().putString(KEY_USERNAME, value).apply()
+            runCryptoSafe("setSavedUsername", Unit) { enc ->
+                if (!enc.getBoolean(KEY_REMEMBER_ME, false)) return@runCryptoSafe
+                enc.edit().putString(KEY_USERNAME, value).apply()
+            }
         }
 
     var savedPassword: String
-        get() {
-            val enc = securePrefs ?: return ""
-            if (!enc.getBoolean(KEY_REMEMBER_ME, false)) return ""
-            return enc.getString(KEY_PASSWORD, "") ?: ""
+        get() = runCryptoSafe("getSavedPassword", "") { enc ->
+            if (!enc.getBoolean(KEY_REMEMBER_ME, false)) return@runCryptoSafe ""
+            enc.getString(KEY_PASSWORD, "") ?: ""
         }
         set(value) {
-            val enc = securePrefs ?: return
-            if (!enc.getBoolean(KEY_REMEMBER_ME, false)) return
-            enc.edit().putString(KEY_PASSWORD, value).apply()
+            runCryptoSafe("setSavedPassword", Unit) { enc ->
+                if (!enc.getBoolean(KEY_REMEMBER_ME, false)) return@runCryptoSafe
+                enc.edit().putString(KEY_PASSWORD, value).apply()
+            }
         }
 
     var rememberMe: Boolean
-        get() = securePrefs?.getBoolean(KEY_REMEMBER_ME, false) ?: false
+        get() = runCryptoSafe("getRememberMe", false) { enc ->
+            enc.getBoolean(KEY_REMEMBER_ME, false)
+        }
         set(value) {
-            val enc = securePrefs
-            if (enc == null) {
+            if (securePrefs == null) {
                 AppLogger.logWarn(
                     component = "UserPreferences",
                     operation = "RememberMeBlocked",
@@ -165,17 +207,22 @@ class UserPreferences @VisibleForTesting internal constructor(
             if (!value) {
                 clearCredentials()
             } else {
-                enc.edit().putBoolean(KEY_REMEMBER_ME, true).apply()
-                AppLogger.logDebug("UserPreferences", "RememberMeChanged", "Remember-me preference set to true")
+                runCryptoSafe("setRememberMeTrue", Unit) { enc ->
+                    enc.edit().putBoolean(KEY_REMEMBER_ME, true).apply()
+                    AppLogger.logDebug("UserPreferences", "RememberMeChanged", "Remember-me preference set to true")
+                }
             }
         }
 
     var isBiometricLockEnabled: Boolean
-        get() = securePrefs?.getBoolean(KEY_BIOMETRIC_LOCK, false) ?: false
+        get() = runCryptoSafe("getBiometricLockEnabled", false) { enc ->
+            enc.getBoolean(KEY_BIOMETRIC_LOCK, false)
+        }
         set(value) {
-            val enc = securePrefs ?: return
-            enc.edit().putBoolean(KEY_BIOMETRIC_LOCK, value).apply()
-            AppLogger.logInfo("UserPreferences", "BiometricLockChanged", "Biometric lock set to $value")
+            runCryptoSafe("setBiometricLockEnabled", Unit) { enc ->
+                enc.edit().putBoolean(KEY_BIOMETRIC_LOCK, value).apply()
+                AppLogger.logInfo("UserPreferences", "BiometricLockChanged", "Biometric lock set to $value")
+            }
         }
 
     var themeMode: AppThemeMode
@@ -260,30 +307,32 @@ class UserPreferences @VisibleForTesting internal constructor(
         savedInsecureSslEnabled = if (persist) currentlyActive else false
     }
 
-    fun hasSavedCredentials(): Boolean {
-        val enc = securePrefs ?: return false
+    fun hasSavedCredentials(): Boolean = runCryptoSafe("hasSavedCredentials", false) { enc ->
         val rem = enc.getBoolean(KEY_REMEMBER_ME, false)
-        if (!rem) return false
+        if (!rem) return@runCryptoSafe false
         val user = enc.getString(KEY_USERNAME, "") ?: ""
         val pass = enc.getString(KEY_PASSWORD, "") ?: ""
-        return user.isNotEmpty() && pass.isNotEmpty()
+        user.isNotEmpty() && pass.isNotEmpty()
     }
 
     fun saveCredentials(username: String, password: String) {
-        val enc = securePrefs ?: return
-        if (!enc.getBoolean(KEY_REMEMBER_ME, false)) return
-        enc.edit()
-            .putString(KEY_USERNAME, username)
-            .putString(KEY_PASSWORD, password)
-            .apply()
+        runCryptoSafe("saveCredentials", Unit) { enc ->
+            if (!enc.getBoolean(KEY_REMEMBER_ME, false)) return@runCryptoSafe
+            enc.edit()
+                .putString(KEY_USERNAME, username)
+                .putString(KEY_PASSWORD, password)
+                .apply()
+        }
     }
 
     fun clearCredentials() {
-        securePrefs?.edit()
-            ?.remove(KEY_USERNAME)
-            ?.remove(KEY_PASSWORD)
-            ?.putBoolean(KEY_REMEMBER_ME, false)
-            ?.apply()
+        runCryptoSafe("clearCredentials", Unit) { enc ->
+            enc.edit()
+                .remove(KEY_USERNAME)
+                .remove(KEY_PASSWORD)
+                .putBoolean(KEY_REMEMBER_ME, false)
+                .apply()
+        }
         AppLogger.logInfo("UserPreferences", "ClearCredentials", "Cleared saved credentials from local storage")
     }
 

@@ -47,42 +47,80 @@ class EncryptedSessionStore @VisibleForTesting internal constructor(
         }
     }
 
+    private val appContext: Context = context.applicationContext ?: context
     private val lock = Any()
-    private val securePrefs: SharedPreferences?
+
+    @Volatile
+    private var securePrefs: SharedPreferences?
+
+    @Volatile
+    private var availabilityFlag: Boolean
+
     override val isAvailable: Boolean
+        get() = availabilityFlag && securePrefs != null
+
     val encryptionFailureReason: String?
 
     init {
-        var createdPrefs: SharedPreferences? = null
-        var failureReason: String? = null
-        try {
-            createdPrefs = securePrefsFactory.create(context.applicationContext)
-        } catch (e: Exception) {
-            failureReason = e.message ?: e.javaClass.simpleName
+        val result = EncryptedPrefsRecovery.createWithRecovery(
+            context = appContext,
+            component = "EncryptedSessionStore",
+            prefsName = ENCRYPTED_SESSION_PREFS_NAME,
+            allowKeyStoreAliasReset = securePrefsFactory === DefaultSecurePrefsFactory,
+            allEncryptedPrefsNames = listOf(
+                ENCRYPTED_SESSION_PREFS_NAME,
+                UserPreferences.ENCRYPTED_PREFS_NAME
+            ),
+            createBlock = { ctx -> securePrefsFactory.create(ctx) }
+        )
+
+        securePrefs = result.prefs
+        availabilityFlag = result.prefs != null
+        encryptionFailureReason = result.failureReason
+        if (result.failureThrowable != null) {
             AppLogger.logWarn(
                 component = "EncryptedSessionStore",
                 operation = "EncryptedSessionPrefsUnavailable",
-                message = "Encrypted session storage unavailable (${e.javaClass.simpleName}); persistent session disabled",
-                throwable = e
+                message = "Encrypted session storage unavailable (${result.failureThrowable.javaClass.simpleName}); persistent session disabled",
+                throwable = result.failureThrowable
             )
         }
+    }
 
-        securePrefs = createdPrefs
-        isAvailable = createdPrefs != null
-        encryptionFailureReason = failureReason
+    private inline fun <T> runCryptoSafe(
+        operation: String,
+        defaultValue: T,
+        block: (SharedPreferences) -> T
+    ): T {
+        val enc = securePrefs ?: return defaultValue
+        return synchronized(lock) {
+            val activeEnc = securePrefs ?: return@synchronized defaultValue
+            try {
+                block(activeEnc)
+            } catch (t: Throwable) {
+                AppLogger.logWarn(
+                    component = "EncryptedSessionStore",
+                    operation = "EncryptedSessionRuntimeFailure",
+                    message = "Encrypted session $operation failed (${t.javaClass.simpleName}); disabling and purging unreadable store",
+                    throwable = t
+                )
+                securePrefs = null
+                availabilityFlag = false
+                EncryptedPrefsRecovery.deleteSharedPrefsSafely(appContext, ENCRYPTED_SESSION_PREFS_NAME)
+                defaultValue
+            }
+        }
     }
 
     override fun isPersistenceActive(): Boolean {
-        val enc = securePrefs ?: return false
-        synchronized(lock) {
-            return enc.getBoolean(KEY_SESSION_ACTIVE, false)
+        return runCryptoSafe("isPersistenceActive", false) { enc ->
+            enc.getBoolean(KEY_SESSION_ACTIVE, false)
         }
     }
 
     override fun hasRestorableSession(): Boolean {
-        val enc = securePrefs ?: return false
-        synchronized(lock) {
-            if (!enc.getBoolean(KEY_SESSION_ACTIVE, false)) return false
+        return runCryptoSafe("hasRestorableSession", false) { enc ->
+            if (!enc.getBoolean(KEY_SESSION_ACTIVE, false)) return@runCryptoSafe false
             val cookies = loadCookiesLocked(enc)
             val hasSessionCookie = cookies.any {
                 it.name.equals(ASP_NET_SESSION_COOKIE, ignoreCase = true) && it.value.isNotBlank()
@@ -90,15 +128,14 @@ class EncryptedSessionStore @VisibleForTesting internal constructor(
             if (!hasSessionCookie) {
                 // Clean up dangling state if cookies were purged or expired
                 clearSessionLocked(enc)
-                return false
+                return@runCryptoSafe false
             }
-            return true
+            true
         }
     }
 
     override fun persistAuthenticatedSession(cookies: List<Cookie>, meta: PersistedSessionMeta) {
-        val enc = securePrefs ?: return
-        synchronized(lock) {
+        runCryptoSafe("persistAuthenticatedSession", Unit) { enc ->
             val now = System.currentTimeMillis()
             val validCookies = filterPersistableCookies(cookies, now)
             val hasSession = validCookies.any {
@@ -110,7 +147,7 @@ class EncryptedSessionStore @VisibleForTesting internal constructor(
                     operation = "PersistSessionSkipped",
                     message = "Skipped persisting session because no active ASP.NET_SessionId cookie was present"
                 )
-                return
+                return@runCryptoSafe
             }
 
             val cookiesJson = serializeCookies(validCookies)
@@ -135,14 +172,13 @@ class EncryptedSessionStore @VisibleForTesting internal constructor(
     }
 
     override fun saveCookies(cookies: List<Cookie>) {
-        val enc = securePrefs ?: return
-        synchronized(lock) {
-            if (!enc.getBoolean(KEY_SESSION_ACTIVE, false)) return
+        runCryptoSafe("saveCookies", Unit) { enc ->
+            if (!enc.getBoolean(KEY_SESSION_ACTIVE, false)) return@runCryptoSafe
             val now = System.currentTimeMillis()
             val validCookies = filterPersistableCookies(cookies, now)
             if (validCookies.isEmpty()) {
                 clearSessionLocked(enc)
-                return
+                return@runCryptoSafe
             }
             val cookiesJson = serializeCookies(validCookies)
             enc.edit()
@@ -152,29 +188,26 @@ class EncryptedSessionStore @VisibleForTesting internal constructor(
     }
 
     override fun loadCookies(): List<Cookie> {
-        val enc = securePrefs ?: return emptyList()
-        synchronized(lock) {
-            if (!enc.getBoolean(KEY_SESSION_ACTIVE, false)) return emptyList()
-            return loadCookiesLocked(enc)
+        return runCryptoSafe("loadCookies", emptyList()) { enc ->
+            if (!enc.getBoolean(KEY_SESSION_ACTIVE, false)) return@runCryptoSafe emptyList()
+            loadCookiesLocked(enc)
         }
     }
 
     override fun loadSessionMeta(): PersistedSessionMeta? {
-        val enc = securePrefs ?: return null
-        synchronized(lock) {
-            if (!enc.getBoolean(KEY_SESSION_ACTIVE, false)) return null
-            val raw = enc.getString(KEY_SESSION_META_JSON, null) ?: return null
-            return deserializeMeta(raw)
+        return runCryptoSafe("loadSessionMeta", null) { enc ->
+            if (!enc.getBoolean(KEY_SESSION_ACTIVE, false)) return@runCryptoSafe null
+            val raw = enc.getString(KEY_SESSION_META_JSON, null) ?: return@runCryptoSafe null
+            deserializeMeta(raw)
         }
     }
 
     override fun updateStudentMetadata(studentName: String, studentNumber: String) {
-        val enc = securePrefs ?: return
         val cleanName = studentName.trim()
         val cleanNumber = studentNumber.trim()
         if (cleanName.isBlank() && cleanNumber.isBlank()) return
-        synchronized(lock) {
-            if (!enc.getBoolean(KEY_SESSION_ACTIVE, false)) return
+        runCryptoSafe("updateStudentMetadata", Unit) { enc ->
+            if (!enc.getBoolean(KEY_SESSION_ACTIVE, false)) return@runCryptoSafe
             val current = enc.getString(KEY_SESSION_META_JSON, null)?.let { deserializeMeta(it) }
                 ?: PersistedSessionMeta(username = cleanNumber)
             val updated = current.copy(
@@ -182,7 +215,7 @@ class EncryptedSessionStore @VisibleForTesting internal constructor(
                 studentName = cleanName.ifBlank { current.studentName },
                 studentNumber = cleanNumber.ifBlank { current.studentNumber }
             )
-            if (updated == current) return
+            if (updated == current) return@runCryptoSafe
             enc.edit()
                 .putString(KEY_SESSION_META_JSON, serializeMeta(updated))
                 .commit()
@@ -194,8 +227,7 @@ class EncryptedSessionStore @VisibleForTesting internal constructor(
     }
 
     override fun clearSession() {
-        val enc = securePrefs ?: return
-        synchronized(lock) {
+        runCryptoSafe("clearSession", Unit) { enc ->
             clearSessionLocked(enc)
         }
     }

@@ -4,4 +4,9 @@
     <string name="widget_today_meals_description">نمایش برنامه غذای امروز، وضعیت رزرو و مصرف از حافظه محلی</string>
     <string name="nav_nutrition_assistant">دستیار تغذیه</string>
     <string name="offline_mode_enter">ورود به حالت آفلاین</string>
+    <string name="crash_recovery_title">بروز خطای غیرمنتظره در اجرای قبلی</string>
+    <string name="crash_recovery_subtitle">گزارش فنی خطا به‌صورت خودکار و بدون افشای رمز عبور یا نشست ذخیره شده است. می‌توانید پیش از ادامه، آن را برای بررسی ارسال کنید.</string>
+    <string name="crash_recovery_share_action">اشتراک‌گذاری گزارش خطا</string>
+    <string name="crash_recovery_reset_action">پاک‌سازی امن نشست و ادامه</string>
+    <string name="crash_recovery_continue_action">ادامه ورود به برنامه</string>
 </resources>

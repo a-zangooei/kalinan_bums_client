@@ -22,7 +22,7 @@ data class UpdateUserStatus(
     val kind: UpdateStatusKind
 )
 
-class UpdateViewModel(
+class UpdateViewModel @JvmOverloads constructor(
     private val updateRepository: UpdateRepository = UpdateRepository()
 ) : ViewModel() {
 

@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-class ProfileViewModel(
+class ProfileViewModel @JvmOverloads constructor(
     private val profileRepository: ProfileRepository = ProfileRepository()
 ) : ViewModel() {
 

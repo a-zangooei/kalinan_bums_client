@@ -60,7 +60,7 @@ class AuthViewModel(
     private val authRepository: AuthRepository,
     private val userPrefs: UserPreferences,
     private val biometricCapabilityChecker: BiometricCapabilityChecker,
-    private val captchaSolverFactory: () -> CaptchaSolver = { MlKitCaptchaSolver() },
+    private val captchaSolverFactory: () -> CaptchaSolver = { MlKitCaptchaSolver(appContext = application) },
     private val ocrModuleAvailabilityChecker: suspend () -> Boolean = {
         OcrModuleController.isModuleReadyForSolve(application)
     },

@@ -108,19 +108,27 @@ internal class PlayServicesOcrModuleClient(
 ) : OcrModuleClient {
 
     override fun checkPlayServicesAvailability(): PlayServicesAvailability {
-        val apiAvailability = GoogleApiAvailability.getInstance()
-        val resultCode = apiAvailability.isGooglePlayServicesAvailable(appContext)
-        return if (resultCode == ConnectionResult.SUCCESS) {
-            PlayServicesAvailability.Available
-        } else {
+        return try {
+            val apiAvailability = GoogleApiAvailability.getInstance()
+            val resultCode = apiAvailability.isGooglePlayServicesAvailable(appContext)
+            if (resultCode == ConnectionResult.SUCCESS) {
+                PlayServicesAvailability.Available
+            } else {
+                PlayServicesAvailability.Unavailable(
+                    connectionResultCode = resultCode,
+                    isUserResolvable = apiAvailability.isUserResolvableError(resultCode)
+                )
+            }
+        } catch (_: Throwable) {
             PlayServicesAvailability.Unavailable(
-                connectionResultCode = resultCode,
-                isUserResolvable = apiAvailability.isUserResolvableError(resultCode)
+                connectionResultCode = ConnectionResult.SERVICE_MISSING,
+                isUserResolvable = false
             )
         }
     }
 
     override suspend fun areModulesAvailable(): Boolean {
+        MlKitLazyInit.ensureInitialized(appContext)
         val moduleInstallClient = ModuleInstall.getClient(appContext)
         val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         return try {
@@ -142,6 +150,7 @@ internal class PlayServicesOcrModuleClient(
     override suspend fun installModule(
         onProgress: (OcrDownloadProgress) -> Unit
     ): OcrModuleDownloadOutcome {
+        MlKitLazyInit.ensureInitialized(appContext)
         val moduleInstallClient: ModuleInstallClient = ModuleInstall.getClient(appContext)
         val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 

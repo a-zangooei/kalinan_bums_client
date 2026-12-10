@@ -1,5 +1,6 @@
 package com.example.data.captcha.solver
 
+import android.content.Context
 import android.graphics.Bitmap
 import com.example.data.captcha.lab.CaptchaLabController
 import com.example.data.captcha.lab.CaptchaLabObserver
@@ -60,13 +61,42 @@ internal interface OcrSession : AutoCloseable {
  * پیاده‌سازی واقعی موتور ML Kit Text Recognition (مدل Unbundled از طریق Google Play Services) بدون ذخیره فایل و بدون لاگ.
  */
 internal class MlKitOcrSession(
-    private val recognizer: TextRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val appContext: Context? = null,
+    providedRecognizer: TextRecognizer? = null
 ) : OcrSession {
+
+    @Volatile
+    private var createdRecognizer: TextRecognizer? = providedRecognizer
+
+    private val recognizerLock = Any()
+
+    private fun getOrCreateRecognizer(): TextRecognizer {
+        createdRecognizer?.let { return it }
+        return synchronized(recognizerLock) {
+            createdRecognizer ?: run {
+                MlKitLazyInit.ensureInitialized(appContext)
+                TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).also {
+                    createdRecognizer = it
+                }
+            }
+        }
+    }
+
+    companion object {
+        fun create(appContext: Context? = null): MlKitOcrSession {
+            MlKitLazyInit.ensureInitialized(appContext)
+            return MlKitOcrSession(
+                appContext = appContext,
+                providedRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            )
+        }
+    }
 
     override suspend fun recognize(frame: CaptchaFrame): OcrOutput {
         val androidFrame = frame as? AndroidBitmapFrame
             ?: throw IllegalArgumentException("Expected AndroidBitmapFrame for ML Kit OCR")
         val inputImage = InputImage.fromBitmap(androidFrame.bitmap, 0)
+        val recognizer = getOrCreateRecognizer()
         val text = awaitTaskWithSafeFrameRelease(recognizer.process(inputImage), androidFrame)
         val elements = mutableListOf<OcrElement>()
         for (block in text.textBlocks) {
@@ -83,7 +113,7 @@ internal class MlKitOcrSession(
     }
 
     override fun close() {
-        runCatching { recognizer.close() }
+        runCatching { createdRecognizer?.close() }
     }
 
     private suspend fun awaitTaskWithSafeFrameRelease(
@@ -182,20 +212,23 @@ class MlKitCaptchaSolver internal constructor(
     private val framePreprocessor: (ByteArray, PreprocessConfig) -> CaptchaFrame? = { bytes, cfg ->
         CaptchaPreprocessor.preprocess(bytes, cfg)?.let { AndroidBitmapFrame(it) }
     },
-    private val sessionFactory: () -> OcrSession = { MlKitOcrSession() },
+    private val sessionFactory: () -> OcrSession = { MlKitOcrSession.create() },
     private val labObserver: CaptchaLabObserver = CaptchaLabController,
     private val tracedFramePreprocessor: ((ByteArray, PreprocessConfig) -> TracedPreprocessResult)? = { bytes, cfg ->
         CaptchaPreprocessor.preprocessWithTrace(bytes, cfg)
     }
 ) : CaptchaSolver {
 
-    constructor(solverConfig: CaptchaSolverConfig = CaptchaSolverConfig()) : this(
+    constructor(
+        solverConfig: CaptchaSolverConfig = CaptchaSolverConfig(),
+        appContext: Context? = null
+    ) : this(
         solverConfig = solverConfig,
         dispatcher = Dispatchers.Default,
         framePreprocessor = { bytes, cfg ->
             CaptchaPreprocessor.preprocess(bytes, cfg)?.let { AndroidBitmapFrame(it) }
         },
-        sessionFactory = { MlKitOcrSession() },
+        sessionFactory = { MlKitOcrSession.create(appContext) },
         labObserver = CaptchaLabController,
         tracedFramePreprocessor = { bytes, cfg ->
             CaptchaPreprocessor.preprocessWithTrace(bytes, cfg)

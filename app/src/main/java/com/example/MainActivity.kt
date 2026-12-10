@@ -33,12 +33,15 @@ import com.example.data.local.nutrition.FoodNormalizationUtil
 import com.example.data.local.nutrition.NutritionSyncCoordinator
 import com.example.data.local.nutrition.RoomNutritionRepository
 import com.example.data.logger.AppLogger
+import com.example.data.logger.EmergencyCrashReport
+import com.example.data.logger.EmergencyCrashStore
 import com.example.data.model.AppThemeMode
 import com.example.data.model.UserSession
 import com.example.data.network.CullinanHttpClient
 import com.example.data.repository.AuthRepository
 import com.example.data.repository.MenuRepository
 import com.example.ui.components.AdaptiveMainNavigationScaffold
+import com.example.ui.components.EmergencyCrashRecoveryScreen
 import com.example.ui.components.MainTabs
 import com.example.ui.components.UpdateDialog
 import com.example.ui.components.UpdateStatusDialog
@@ -76,43 +79,84 @@ class MainActivity : FragmentActivity() {
     private val pendingWidgetTabState = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        EmergencyCrashStore.installEarlyCrashHandler(applicationContext, stage = "ActivityPreCreate")
+        runCatching { enableEdgeToEdge() }
         super.onCreate(savedInstanceState)
-        AppLogger.init(applicationContext)
-        AppLogger.installCrashHandler(applicationContext)
-        com.example.data.captcha.lab.CaptchaLabController.init(applicationContext)
-        CullinanHttpClient.attachSessionPersistence(EncryptedSessionStore.getInstance(applicationContext))
-        val startupPrefs = UserPreferences(applicationContext)
-        CullinanHttpClient.setCompatibilityMode(startupPrefs.shouldEnableInsecureSslOnStartup())
+
+        EmergencyCrashStore.updateStage("ActivityOnCreateInit")
+        runCatching { AppLogger.init(applicationContext) }
+        runCatching { AppLogger.installCrashHandler(applicationContext) }
+        runCatching { com.example.data.captcha.lab.CaptchaLabController.init(applicationContext) }
+
+        val startupPrefs = runCatching {
+            CullinanHttpClient.attachSessionPersistence(EncryptedSessionStore.getInstance(applicationContext))
+            UserPreferences(applicationContext).also { prefs ->
+                CullinanHttpClient.setCompatibilityMode(prefs.shouldEnableInsecureSslOnStartup())
+            }
+        }.onFailure { t ->
+            AppLogger.logError("MainActivity", "Startup store initialization error: ${t.message}", t, operation = "StartupStoreError")
+        }.getOrNull()
+
         pendingWidgetTabState.value = extractWidgetTargetTab(intent)
         AppLogger.logAction("Application Started")
 
-        enableEdgeToEdge()
+        val initialCrashReport: EmergencyCrashReport? = EmergencyCrashStore.getPendingCrashReport(applicationContext)
+
         setContent {
             val context = LocalContext.current
-            val userPrefs = remember { UserPreferences(context) }
+            val appCtx = context.applicationContext
+            val userPrefs = remember(appCtx) { startupPrefs ?: UserPreferences(appCtx) }
             val coroutineScope = rememberCoroutineScope()
             var currentThemeMode by remember { mutableStateOf(userPrefs.themeMode) }
             var isLocalStudentOnly by remember { mutableStateOf(userPrefs.isLocalStudentOnly) }
+            var activePendingCrash by remember { mutableStateOf(initialCrashReport) }
             val pendingWidgetTab by pendingWidgetTabState
 
             CullinanTheme(themeMode = currentThemeMode) {
-                KalinanApp(
-                    currentThemeMode = currentThemeMode,
-                    onThemeChanged = { newTheme ->
-                        currentThemeMode = newTheme
-                        userPrefs.themeMode = newTheme
-                    },
-                    isLocalStudentOnly = isLocalStudentOnly,
-                    onLocalStudentOnlyChanged = { enabled ->
-                        isLocalStudentOnly = enabled
-                        userPrefs.isLocalStudentOnly = enabled
-                        coroutineScope.launch {
-                            WidgetUpdateDispatcher.dispatchUpdate(context.applicationContext)
+                val crashToShow = activePendingCrash
+                if (crashToShow != null) {
+                    EmergencyCrashStore.updateStage("CrashRecoveryOverlay")
+                    EmergencyCrashRecoveryScreen(
+                        report = crashToShow,
+                        isSslCompatibilityActive = CullinanHttpClient.isCompatibilityModeActive.collectAsStateWithLifecycle().value,
+                        onContinue = {
+                            EmergencyCrashStore.acknowledgeCrashReport(appCtx)
+                            EmergencyCrashStore.updateStage("ComposeKalinanApp")
+                            activePendingCrash = null
+                        },
+                        onSafeResetAndContinue = {
+                            runCatching { CullinanHttpClient.clearLocalSession() }
+                            runCatching { EncryptedSessionStore.getInstance(appCtx).clearSession() }
+                            EmergencyCrashStore.acknowledgeCrashReport(appCtx)
+                            Toast.makeText(
+                                context,
+                                "نشست قبلی به‌صورت امن پاک‌سازی شد.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            EmergencyCrashStore.updateStage("ComposeKalinanApp")
+                            activePendingCrash = null
                         }
-                    },
-                    pendingWidgetTargetTab = pendingWidgetTab,
-                    onConsumeWidgetTargetTab = { pendingWidgetTabState.value = null }
-                )
+                    )
+                } else {
+                    EmergencyCrashStore.updateStage("ComposeKalinanApp")
+                    KalinanApp(
+                        currentThemeMode = currentThemeMode,
+                        onThemeChanged = { newTheme ->
+                            currentThemeMode = newTheme
+                            userPrefs.themeMode = newTheme
+                        },
+                        isLocalStudentOnly = isLocalStudentOnly,
+                        onLocalStudentOnlyChanged = { enabled ->
+                            isLocalStudentOnly = enabled
+                            userPrefs.isLocalStudentOnly = enabled
+                            coroutineScope.launch {
+                                WidgetUpdateDispatcher.dispatchUpdate(context.applicationContext)
+                            }
+                        },
+                        pendingWidgetTargetTab = pendingWidgetTab,
+                        onConsumeWidgetTargetTab = { pendingWidgetTabState.value = null }
+                    )
+                }
             }
         }
     }
